@@ -23,6 +23,13 @@ class LinkStyle final : public juce::LookAndFeel_V4
     juce::Label *createSliderTextBox(juce::Slider &) override;
 };
 
+/** Texto del nivel de envío: «0,0 dB», «−6,5 dB» (con signo menos tipográfico). */
+juce::String sendText(double db);
+/** Lee lo que escribe el usuario: acepta «-6», «−6», «-6,5 dB», «+3». */
+double sendValue(const juce::String &text);
+/** Carpeta de grabación legible: «Música\ZUENA Link» si está dentro de Música; si no, la ruta completa. */
+juce::String folderText(const juce::File &folder);
+
 /** Interruptor tipo píldora: cada destino se prende y se apaga con uno. */
 class Switch final : public juce::Button
 {

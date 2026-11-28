@@ -278,32 +278,66 @@ void editor(const juce::File &out)
     require(folder.getNumberOfChildFiles(juce::File::findFiles, "*.wav") == 1, "queda un WAV en la carpeta");
     require(ed->folder.onClick != nullptr && ed->reveal.onClick != nullptr, "Carpeta y Abrir tienen acción");
 
-    // Tema y capturas.
+    // Textos del nivel de envío: una sola unidad (EB-48) y el signo menos tipográfico se lee como negativo.
+    require(ed->send.getTextFromValue(0.0) == "0,0 dB", "envío 0 dB: «0,0 dB», sin unidad repetida");
+    require(ed->send.getTextFromValue(-6.5) == zlink::utf("−6,5 dB"), "envío −6,5 dB");
+    require(ed->send.getTextFromValue(-0.04) == "0,0 dB", "sin «−0,0»");
+    require(ed->send.getTextFromValue(-60.0) == zlink::utf("−60,0 dB"), "mínimo −60 dB");
+    require(std::abs(ed->send.getValueFromText(zlink::utf("−6 dB")) + 6.0) < 1e-9, "«−6 dB» escrito se lee −6");
+    require(std::abs(ed->send.getValueFromText("-6,5") + 6.5) < 1e-9, "«-6,5» se lee −6,5");
+    require(std::abs(ed->send.getValueFromText("+40") - 12.0) < 1e-9, "fuera de rango se limita a +12");
+    {
+        const auto music = juce::File::getSpecialLocation(juce::File::userMusicDirectory);
+        require(zlink::folderText(music.getChildFile("ZUENA Link")) == zlink::utf("Música\\ZUENA Link"),
+                "la carpeta por defecto se muestra «Música\\ZUENA Link»");
+    }
+    ed->send.setValue(0.0, juce::sendNotificationSync);
+    pump(100);
+    ed->refreshNow();
+    ed.reset();
+    processor.releaseResources();
+    folder.deleteRecursively();
+
+    // Tema y capturas: con un plugin recién insertado (estado por defecto, carpeta en Música), como lo ve el usuario.
     if (out != juce::File{})
     {
         out.createDirectory();
-        ed->send.setValue(0.0, juce::sendNotificationSync);
-        pump(300);
-        ed->refreshNow();
+        zlink::Processor fresh;
+        fresh.setRateAndBufferSizeDetails(48000, 480);
+        fresh.prepareToPlay(48000, 480);
+        auto view = std::unique_ptr<zlink::Editor>(static_cast<zlink::Editor *>(fresh.createEditor()));
+        view->setVisible(true);
+        for (int t = 0; t < 600; t += 10)
+        {
+            for (int i = 0; i < 480; ++i)
+            {
+                buffer.setSample(0, i, 0.3f);
+                buffer.setSample(1, i, 0.3f);
+            }
+            fresh.processBlock(buffer, midi);
+            loop(10);
+        }
+        view->refreshNow();
+        require(view->texts().record == zlink::utf("Listo para grabar."), "recién insertado: listo para grabar");
+        require(view->texts().recordHint.startsWith(zlink::utf("Música")), "carpeta por defecto en Música");
         juce::PNGImageFormat png;
         const auto save = [&](const char *name)
         {
             juce::FileOutputStream stream(out.getChildFile(name));
             stream.setPosition(0);
             stream.truncate();
-            png.writeImageToStream(ed->createComponentSnapshot(ed->getLocalBounds(), true, 2.0f), stream);
+            png.writeImageToStream(view->createComponentSnapshot(view->getLocalBounds(), true, 2.0f), stream);
         };
         save("link-claro.png");
-        click(ed->theme);
-        require(processor.isDark(), "el botón de tema pasa a oscuro");
-        pump(100);
+        click(view->theme);
+        require(fresh.isDark(), "el botón de tema pasa a oscuro");
+        loop(100);
         save("link-oscuro.png");
-        click(ed->theme);
-        require(!processor.isDark(), "y vuelve a claro");
+        click(view->theme);
+        require(!fresh.isDark(), "y vuelve a claro");
+        view.reset();
+        fresh.releaseResources();
     }
-    ed.reset();
-    processor.releaseResources();
-    folder.deleteRecursively();
     std::cout << "Editor OK: OBS, canal, envío, mono, dispositivo, modo, formato, grabar, tema y estados en vivo.\n";
 }
 } // namespace

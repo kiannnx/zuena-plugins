@@ -63,6 +63,30 @@ juce::String channelName(std::uint32_t i)
 constexpr int kMissingDevice = 10000;
 } // namespace
 
+juce::String sendText(double db)
+{
+    if (db <= kSendMinDb + 0.05)
+        return utf("−60,0 dB");
+    const auto tenths = std::round(db * 10.0) / 10.0; // −0,04 se muestra 0,0, no «−0,0»
+    return (tenths < 0 ? utf("−") : juce::String()) + decimal(std::abs(tenths), 1) + " dB";
+}
+
+double sendValue(const juce::String &text)
+{
+    const auto t = text.replace(utf("−"), "-").replaceCharacter(',', '.').retainCharacters("+-0123456789.");
+    return juce::jlimit(static_cast<double>(kSendMinDb), static_cast<double>(kSendMaxDb), t.getDoubleValue());
+}
+
+juce::String folderText(const juce::File &folder)
+{
+    const auto music = juce::File::getSpecialLocation(juce::File::userMusicDirectory);
+    if (folder == music)
+        return utf("Música");
+    if (folder.isAChildOf(music))
+        return utf("Música\\") + folder.getRelativePathFrom(music);
+    return folder.getFullPathName();
+}
+
 // ---------------------------------------------------------------- estilo
 juce::Colour LinkStyle::paper() const
 {
@@ -304,9 +328,9 @@ Editor::Editor(Processor &p) : AudioProcessorEditor(p), processor(p)
     send.setRange(kSendMinDb, kSendMaxDb, 0.1);
     send.setDoubleClickReturnValue(true, 0.0);
     send.setNumDecimalPlacesToDisplay(1);
-    send.setTextValueSuffix(" dB");
-    send.textFromValueFunction = [](double v) { return (v <= kSendMinDb + 0.05 ? utf("−60,0") : decimal(v, 1)) + " dB"; };
-    send.valueFromTextFunction = [](const juce::String &t) { return t.replaceCharacter(',', '.').retainCharacters("-0123456789.").getDoubleValue(); };
+    // La unidad la pone solo textFromValueFunction (con setTextValueSuffix salía «dB dB», EB-48).
+    send.textFromValueFunction = [](double v) { return sendText(v); };
+    send.valueFromTextFunction = [](const juce::String &t) { return sendValue(t); };
     send.setTitle(utf("Nivel de envío"));
     send.setTooltip(utf("Nivel de lo que se envía (la pista suena igual). Doble clic: 0 dB."));
     send.setValue(p.value(Param::send), juce::dontSendNotification);
@@ -603,7 +627,7 @@ void Editor::timerCallback()
         recText = utf("Listo para grabar.");
     if (snap.rec.clipped > 0 && rs.format != SampleFormat::float32)
         recText << utf(" · picos recortados: usá 32 bits flotante");
-    recHint = juce::String(rs.folder.wstring().c_str());
+    recHint = folderText(juce::File(juce::String(rs.folder.wstring().c_str())));
 
     if (obs != obsStatus || dev != deviceStatus || hint != deviceHint || recText != recordStatus || recHint != recordHint ||
         od != obsDot || dd != deviceDot || rd != recordDot)
