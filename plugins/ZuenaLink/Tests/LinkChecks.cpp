@@ -318,6 +318,13 @@ void editor(const juce::File &out)
             loop(10);
         }
         view->refreshNow();
+        // Lo que se ve en el cuadro de texto del envío, no solo la función de formato (EB-48).
+        juce::String shown;
+        for (auto *child : view->send.getChildren())
+            if (auto *label = dynamic_cast<juce::Label *>(child))
+                shown = label->getText();
+        std::cout << "Envío recién insertado: " << shown << "\n";
+        require(shown == "0,0 dB", "recién insertado, el envío se lee «0,0 dB»");
         require(view->texts().record == zlink::utf("Listo para grabar."), "recién insertado: listo para grabar");
         require(view->texts().recordHint.startsWith(zlink::utf("Música")), "carpeta por defecto en Música");
         juce::PNGImageFormat png;

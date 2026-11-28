@@ -331,6 +331,8 @@ Editor::Editor(Processor &p) : AudioProcessorEditor(p), processor(p)
     // La unidad la pone solo textFromValueFunction (con setTextValueSuffix salía «dB dB», EB-48).
     send.textFromValueFunction = [](double v) { return sendText(v); };
     send.valueFromTextFunction = [](const juce::String &t) { return sendValue(t); };
+    // El cuadro de texto ya se dibujó con el formato por defecto («0.0»): se rehace con el nuestro (EB-48).
+    send.updateText();
     send.setTitle(utf("Nivel de envío"));
     send.setTooltip(utf("Nivel de lo que se envía (la pista suena igual). Doble clic: 0 dB."));
     send.setValue(p.value(Param::send), juce::dontSendNotification);
