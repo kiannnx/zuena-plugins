@@ -158,8 +158,19 @@ svg { display: block; width: 100%; height: 100%; }
 }
 @keyframes pop { from { transform: scale(0); } to { transform: scale(1); } }
 .sys { display: flex; align-items: center; gap: 14px; font-size: 14px; font-weight: 500; font-variant-numeric: tabular-nums; }
-.sys__net { width: 18px; height: 18px; color: var(--z-ink); }
-.sys__net.is-off { color: var(--z-danger); }
+/* Ícono de conexión: botón que abre el panel de estado. */
+.sys__net {
+  position: relative; display: grid; place-items: center; width: 34px; height: 32px; padding: 7px 8px; border-radius: 9px;
+  color: var(--z-ink); transition: background-color var(--dur-fast), transform var(--dur-spring) var(--spring);
+}
+.sys__net svg { width: 18px; height: 18px; }
+.sys__net:hover, .sys__net.is-open { background: rgb(255 255 255 / .75); }
+.sys__net:active { transform: scale(.94); }
+.sys__net:focus-visible { outline: 2px solid var(--z-ink); outline-offset: 2px; }
+.sys__net.is-offline { color: var(--z-danger); }
+.sys__net.is-disabled { color: var(--z-muted); }
+.sys__net-dot { position: absolute; top: 5px; right: 5px; width: 7px; height: 7px; border-radius: 50%; background: var(--z-caution); box-shadow: 0 0 0 2px var(--z-paper); }
+html[data-scheme="dark"] .sys__net:hover, html[data-scheme="dark"] .sys__net.is-open { background: rgb(255 255 255 / .08); }
 .winctl { display: flex; gap: 2px; margin-left: 6px; }
 .winctl__btn { width: 40px; height: 32px; border-radius: 8px; padding: 6px 11px; color: var(--z-muted); transition: background-color var(--dur-fast), color var(--dur-fast); }
 .winctl__btn:hover { background: rgb(255 255 255 / .8); color: var(--z-ink); }
@@ -186,16 +197,61 @@ svg { display: block; width: 100%; height: 100%; }
 .pop__head-actions { display: flex; gap: 12px; }
 .link-btn { font-size: 13px; font-weight: 600; color: var(--z-ink); text-decoration: underline; text-decoration-color: var(--z-line); text-underline-offset: 3px; }
 .link-btn:hover { text-decoration-color: var(--z-ink); }
-.notif-list { list-style: none; max-height: 380px; overflow: auto; padding: 0 10px 12px; }
-.notif { display: grid; grid-template-columns: 28px 1fr; gap: 10px; padding: 10px 8px; border-radius: 12px; font-size: 13px; line-height: 1.4; }
-.notif + .notif { border-top: 1px solid var(--z-line); }
-.notif.is-unread { background: rgb(24 26 28 / .04); }
-.notif__icon { width: 26px; height: 26px; padding: 5px; border-radius: 9px; color: #fff; }
+.pop--notif { width: 400px; }
+.notif-list { list-style: none; max-height: min(440px, calc(100vh - 220px)); overflow: auto; padding: 0 8px 10px; }
+.notif-day { padding: 12px 10px 4px; font-size: 11px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: var(--z-muted); }
+.notif { position: relative; display: grid; grid-template-columns: 30px minmax(0, 1fr) 28px; gap: 10px; align-items: start; padding: 9px 6px 9px 16px; border-radius: 14px; font-size: 13px; line-height: 1.4; transition: background-color var(--dur-fast); }
+.notif:hover { background: rgb(24 26 28 / .04); }
+.notif.is-unread { background: rgb(24 26 28 / .045); }
+.notif__icon { width: 30px; height: 30px; padding: 7px; border-radius: 10px; color: #fff; background: var(--z-action); }
+.notif__icon svg { width: 100%; height: 100%; display: block; }
+.notif--new .notif__icon { background: var(--z-special); }
+.notif--update .notif__icon { background: var(--z-caution); }
+.notif--installed .notif__icon, .notif--success .notif__icon { background: var(--z-positive); }
+.notif--uninstalled .notif__icon { background: var(--z-muted); }
+.notif--error .notif__icon { background: var(--z-danger); }
+/* Avisos emergentes (toasts): mismo ícono, color por nivel. */
 .notif__icon--success { background: var(--z-positive); }
 .notif__icon--error { background: var(--z-danger); }
 .notif__icon--info { background: var(--z-action); }
-.notif__time { display: block; color: var(--z-muted); font-size: 11px; margin-top: 2px; }
-.notif-empty { padding: 30px 10px; text-align: center; color: var(--z-muted); font-size: 13px; }
+.notif__body { min-width: 0; }
+.notif__main { display: block; width: 100%; text-align: left; border-radius: 8px; }
+.notif__main:focus-visible { outline: 2px solid var(--z-ink); outline-offset: 3px; }
+.notif__text { display: block; color: var(--z-ink); overflow-wrap: anywhere; }
+.notif__meta { display: flex; align-items: center; gap: 10px; margin-top: 3px; }
+.notif__time { color: var(--z-muted); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.notif__go { display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; font-weight: 600; color: var(--z-ink); opacity: .75; }
+.notif__go svg { width: 12px; height: 12px; transition: transform var(--dur-fast); }
+.notif.is-link:hover .notif__go { opacity: 1; }
+.notif.is-link:hover .notif__go svg { transform: translateX(2px); }
+.notif__dismiss { width: 28px; height: 28px; padding: 8px; border-radius: 8px; color: var(--z-muted); opacity: 0; transition: opacity var(--dur-fast), background-color var(--dur-fast); }
+.notif:hover .notif__dismiss, .notif__dismiss:focus-visible { opacity: 1; }
+.notif__dismiss:hover { background: rgb(24 26 28 / .08); color: var(--z-ink); }
+.notif__dismiss svg { width: 100%; height: 100%; display: block; }
+.notif__dot { position: absolute; top: 21px; left: 5px; width: 6px; height: 6px; border-radius: 50%; background: var(--z-action); }
+.notif-empty { display: grid; justify-items: center; gap: 6px; padding: 28px 24px 26px; text-align: center; color: var(--z-ink); font-size: 13.5px; font-weight: 600; }
+.notif-empty span:last-child { font-weight: 400; color: var(--z-muted); font-size: 12.5px; line-height: 1.45; }
+.notif-empty__icon { width: 38px; height: 38px; padding: 9px; border-radius: 50%; color: var(--z-muted); background: rgb(24 26 28 / .05); }
+.notif-empty__icon svg { width: 100%; height: 100%; display: block; }
+html[data-scheme="dark"] .notif:hover, html[data-scheme="dark"] .notif__dismiss:hover, html[data-scheme="dark"] .notif-empty__icon { background: rgb(255 255 255 / .06); }
+
+/* Panel de conexión */
+.pop--net { right: 96px; width: 360px; }
+.net__state { font-size: 12px; color: var(--z-muted); text-align: right; }
+.net__state--offline { color: var(--z-danger); }
+.net__lines { list-style: none; margin: 0; padding: 2px 10px 6px; display: grid; gap: 2px; }
+.net__line { display: grid; grid-template-columns: 30px minmax(0, 1fr); gap: 10px; align-items: center; padding: 8px; border-radius: 12px; font-size: 13px; }
+.net__icon { position: relative; width: 30px; height: 30px; padding: 7px; border-radius: 10px; background: rgb(24 26 28 / .05); color: var(--z-ink); }
+.net__icon svg { width: 100%; height: 100%; display: block; }
+.net__icon::after { content: ""; position: absolute; right: -2px; bottom: -2px; width: 9px; height: 9px; border-radius: 50%; box-shadow: 0 0 0 2px var(--z-raised); background: var(--z-muted); }
+.net__line--ok .net__icon::after { background: var(--z-positive); }
+.net__line--warn .net__icon::after { background: var(--z-caution); }
+.net__line--bad .net__icon::after { background: var(--z-danger); }
+.net__label { display: block; font-size: 11px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: var(--z-muted); }
+.net__value { display: block; color: var(--z-ink); }
+.net__note { display: block; margin-top: 2px; font-size: 12px; color: var(--z-muted); overflow-wrap: anywhere; }
+.net__actions { display: flex; flex-wrap: wrap; gap: 8px; padding: 6px 18px 16px; }
+html[data-scheme="dark"] .net__icon { background: rgb(255 255 255 / .06); }
 
 /* ---------------- Escenario ---------------- */
 .stage { position: relative; overflow: clip; display: grid; grid-template-columns: minmax(380px, 36%) 1fr; min-height: 0; }

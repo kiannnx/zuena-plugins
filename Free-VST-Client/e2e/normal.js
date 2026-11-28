@@ -39,6 +39,27 @@ const path = require('node:path');
     assert.equal(await win.locator('#demo-badge').isVisible(), false);
     ok('arranca en modo normal con ZUENA EQ listo');
 
+    // Conexión apagada en el launcher (por defecto hasta la guía): el ícono y el panel lo dicen y ofrecen activarla.
+    assert.match(await win.locator('#net').getAttribute('class'), /is-disabled/);
+    await win.locator('#net').click();
+    await win.locator('#net-pop.is-open .net__line').first().waitFor();
+    assert.equal(await win.locator('#net-pop .net__state').textContent(), 'Conexión apagada en ZUENA Plugins');
+    assert.deepEqual(await win.locator('#net-pop .net__value').allTextContents(),
+      ['Conectado', 'Integrado: la conexión está apagada', 'Sin revisar (conexión apagada)']);
+    assert.equal(await win.locator('#net-pop [data-net="enable"]').textContent(), 'Activar conexión');
+    await win.keyboard.press('Escape');
+    // Sin internet: el ícono pasa a «sin conexión» al instante; al volver, regresa.
+    await win.context().setOffline(true);
+    await win.waitForFunction(() => document.querySelector('#net').classList.contains('is-offline'));
+    assert.equal(await win.locator('#net').getAttribute('title'), 'Sin conexión a internet');
+    await win.locator('#net').click();
+    assert.equal(await win.locator('#net-pop .net__value').first().textContent(), 'Sin conexión');
+    assert.equal(await win.locator('#net-pop [data-net="enable"], #net-pop [data-net="check"]').count(), 0, 'sin internet no ofrece buscar');
+    await win.keyboard.press('Escape');
+    await win.context().setOffline(false);
+    await win.waitForFunction(() => document.querySelector('#net').classList.contains('is-disabled'));
+    ok('conexión: apagada en el launcher, sin internet y de vuelta, con su panel');
+
     // Cada plugin dibuja su tipo: el destacado (EQ) muestra una curva de EQ con nodos.
     await win.locator('.feature3d[data-kind="eq"] .device--eq .vz--eq').waitFor();
     assert.equal(await win.locator('.device--eq .vz-node').count(), 4);

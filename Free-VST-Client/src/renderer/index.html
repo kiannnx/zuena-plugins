@@ -43,7 +43,7 @@
       <button class="topnav__btn" id="btn-help" title="Ayuda">Ayuda</button>
     </nav>
     <div class="sys">
-      <span class="sys__net" id="net" role="img"></span>
+      <button class="sys__net" id="net" aria-haspopup="dialog" aria-expanded="false"></button>
       <span class="sys__clock" id="clock">--:--</span>
     </div>
     <div class="winctl">
@@ -71,6 +71,8 @@
     </div>
     <ul class="notif-list" id="notif-list"></ul>
   </div>
+
+  <div class="pop pop--net glass" id="net-pop" role="dialog" aria-label="Estado de la conexión"></div>
 
   <main class="stage">
     <section class="hero" id="hero" aria-live="polite"></section>

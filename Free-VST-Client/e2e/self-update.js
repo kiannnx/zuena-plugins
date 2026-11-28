@@ -108,6 +108,20 @@ function serve(files) {
     assert.equal(await lu.locator('.lu__head').textContent(), `Novedades de la v${NEW}`);
     ok('la tarjeta dice qué versión tenés y cuál se instala');
 
+    // Ícono de conexión: conectado, catálogo en línea y el launcher nuevo como pendiente.
+    assert.match(await win.locator('#net').getAttribute('class'), /is-ok/);
+    assert.equal(await win.locator('#net .sys__net-dot').count(), 1, 'marca que hay algo para actualizar');
+    await win.locator('#net').click();
+    await win.locator('#net-pop.is-open .net__line').first().waitFor();
+    assert.equal(await win.locator('#net-pop .net__state').textContent(), 'Conectado · hay actualizaciones');
+    const values = await win.locator('#net-pop .net__value').allTextContents();
+    assert.equal(values[0], 'Conectado');
+    assert.match(values[1], /^En línea/);
+    assert.equal(values[2], `Launcher v${NEW}`);
+    assert.ok(await win.locator('#net-pop [data-net="launcher"]').count(), 'lleva a actualizar el launcher');
+    await win.keyboard.press('Escape');
+    ok('conexión: conectado, catálogo en línea y launcher pendiente');
+
     // 3. Durante la descarga el panel se desplaza y se queda donde lo deja el usuario.
     const body = win.locator('.scene.is-active .panel__body');
     await lu.locator('[data-a="launcher-download"]').click();

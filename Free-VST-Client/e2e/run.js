@@ -330,9 +330,52 @@ async function step(name, fn) {
       await win.locator('#modal [data-m="settings"]').click();
       await win.locator('#btn-notif').click();
       await win.locator('#notif-pop.is-open .notif').first().waitFor();
+      await win.waitForTimeout(500);
       await shot('09-notificaciones');
+      // «Marcar leídas»: el contador desaparece y los puntos de sin leer también.
+      assert.ok(await win.locator('#notif-pop .notif__dot').count() > 0);
       await win.locator('#notif-read').click();
       await win.locator('#notif-badge').waitFor({ state: 'hidden' });
+      assert.equal(await win.locator('#notif-pop .notif__dot').count(), 0);
+      assert.equal(await win.locator('#notif-read').isVisible(), false, 'sin nada sin leer, no se ofrece');
+      // Agrupadas por día, con ícono por tipo y destino: «instalado» abre la ficha del plugin.
+      assert.equal(await win.locator('#notif-pop .notif-day').first().textContent(), 'Hoy');
+      const installedNotif = win.locator('#notif-pop .notif--installed.is-link').first();
+      const installedText = await installedNotif.locator('.notif__text').textContent();
+      assert.match(installedText, /^Demo Air Riser 1\.0\.0 instalado en /);
+      assert.equal(await installedNotif.locator('.notif__go').textContent(), 'Ver ficha');
+      assert.ok(await win.locator('#notif-pop .notif--uninstalled').count() >= 1, 'el desinstalado tiene su tipo');
+      await installedNotif.locator('.notif__main').click();
+      await win.locator('#notif-pop').waitFor({ state: 'hidden' }).catch(() => {});
+      await win.locator('#sheet.is-open .sheet__name', { hasText: 'Demo Air Riser' }).waitFor();
+      await win.keyboard.press('Escape');
+      await win.locator('#sheet').waitFor({ state: 'hidden' });
+      // Quitar una sola: desaparece esa y quedan las demás (guardado en settings).
+      await win.locator('#btn-notif').click();
+      await win.locator('#notif-pop.is-open .notif').first().waitFor();
+      const before = await win.locator('#notif-pop .notif').count();
+      const first = win.locator('#notif-pop .notif').first();
+      const firstText = await first.locator('.notif__text').textContent();
+      await first.hover();
+      await first.locator('.notif__dismiss').click();
+      await win.waitForFunction((n) => document.querySelectorAll('#notif-pop .notif').length === n, before - 1);
+      const kept = JSON.parse(await fs.readFile(path.join(userData, 'settings-demo.json'), 'utf8')).notifications;
+      assert.equal(kept.length, before - 1);
+      assert.ok(!kept.some((n) => n.text === firstText), 'la quitada no vuelve');
+      // Conexión (modo demo): el ícono abre su panel con internet, catálogo y actualizaciones.
+      await win.keyboard.press('Escape');
+      await win.locator('#net').click();
+      await win.locator('#net-pop.is-open .net__line').first().waitFor();
+      assert.deepEqual(await win.locator('#net-pop .net__label').allTextContents(), ['Internet', 'Catálogo', 'Actualizaciones']);
+      assert.equal(await win.locator('#net-pop .net__state').textContent(), 'Modo demo: catálogo de prueba local');
+      assert.equal(await win.locator('#net').getAttribute('aria-expanded'), 'true');
+      await win.waitForTimeout(500);
+      await shot('09b-conexion');
+      await win.keyboard.press('Escape');
+      await win.locator('#net-pop').waitFor({ state: 'hidden' }).catch(() => {});
+      assert.equal(await win.locator('#net').getAttribute('aria-expanded'), 'false');
+      await win.locator('#btn-notif').click();
+      await win.locator('#notif-pop.is-open .notif').first().waitFor();
       await win.locator('#notif-clear').click();
       await win.locator('.notif-empty').waitFor();
       await win.keyboard.press('Escape');

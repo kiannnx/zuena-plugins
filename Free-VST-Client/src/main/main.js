@@ -62,10 +62,14 @@ const installDir = () => settings.get('installDir') || defaultInstallDir();
 const send = (channel, payload) => { if (win && !win.isDestroyed()) win.webContents.send(channel, payload); };
 
 // ---------- Notificaciones ----------
-function notify(level, text, { desktop = false } = {}) {
+/**
+ * Guarda una notificación. `kind` elige el ícono (new, update, installed, uninstalled, launcher, error, info)
+ * y `target` adónde lleva al tocarla: `{ plugin: id }` abre la ficha, `{ section: id }` abre esa sección.
+ */
+function notify(level, text, { desktop = false, kind = null, target = null } = {}) {
   if (desktop) desktopNotify(text);
   const list = settings.get('notifications');
-  list.unshift({ id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, time: Date.now(), level, text, read: false });
+  list.unshift({ id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, time: Date.now(), level, kind: kind ?? level, text, target, read: false });
   list.length = Math.min(list.length, MAX_NOTIFICATIONS);
   settings.save();
   send('notif:update', list);
@@ -170,7 +174,7 @@ async function refreshCatalog() {
   const ready = watch.filter((id) => catalog.plugins.some((p) => p.id === id && p.status === 'available' && p.downloads[process.platform]));
   if (ready.length) {
     settings.data.watch = watch.filter((id) => !ready.includes(id));
-    for (const id of ready) notify('success', `${catalog.plugins.find((p) => p.id === id).name} ya está disponible para descargar.`, { desktop: true });
+    for (const id of ready) notify('success', `${catalog.plugins.find((p) => p.id === id).name} ya está disponible para descargar.`, { desktop: true, kind: 'new', target: { plugin: id } });
     await settings.save();
   }
   await notifyCatalogChanges(ready);
@@ -191,9 +195,9 @@ async function notifyCatalogChanges(alreadyNotified = []) {
     return;
   }
   const res = news.catalogChanges(known, catalog);
-  for (const text of res.messages) notify('success', text, { desktop: true });
+  for (const m of res.messages) notify('success', m.text, { desktop: true, kind: 'new', target: m.pluginId ? { plugin: m.pluginId } : { section: 'featured' } });
   for (const p of res.released) {
-    if (!alreadyNotified.includes(p.id) && p.downloads[process.platform]) notify('success', `${p.name} ya está disponible para descargar.`, { desktop: true });
+    if (!alreadyNotified.includes(p.id) && p.downloads[process.platform]) notify('success', `${p.name} ya está disponible para descargar.`, { desktop: true, kind: 'new', target: { plugin: p.id } });
   }
   await settings.set('knownPlugins', res.known);
 }
@@ -209,7 +213,7 @@ async function notifyUpdates() {
     if (compareVersions(p.version, inst.version) > 0 && seen[p.id] !== p.version) {
       seen[p.id] = p.version;
       changed = true;
-      notify('info', `${p.name} ${p.version} disponible (tenés la ${inst.version}).`, { desktop: true });
+      notify('info', `${p.name} ${p.version} disponible (tenés la ${inst.version}).`, { desktop: true, kind: 'update', target: { plugin: p.id } });
     }
   }
   if (changed) await settings.set('updateNotified', seen);
@@ -243,7 +247,7 @@ async function checkLauncher() {
     }
     if (settings.get('launcherNotified') !== m.version) {
       await settings.set('launcherNotified', m.version);
-      notify('info', `ZUENA Plugins ${m.version} disponible. Actualizalo desde Ajustes.`, { desktop: true });
+      notify('info', `ZUENA Plugins ${m.version} disponible. Actualizalo desde Ajustes.`, { desktop: true, kind: 'launcher', target: { section: 'settings' } });
     }
   } catch {
     /* sin conexión o manifiesto inválido: se reintenta en la próxima revisión */
@@ -280,9 +284,9 @@ async function restoreLauncherUpdate() {
   if (DEMO || !app.isPackaged) return;
   const result = await launcherUpdate.takeResult(updatesDir());
   if (result?.ok && result.version === app.getVersion()) {
-    notify('success', `ZUENA Plugins se actualizó a la v${result.version}.`);
+    notify('success', `ZUENA Plugins se actualizó a la v${result.version}.`, { kind: 'launcher', target: { section: 'settings' } });
   } else if (result && !result.ok) {
-    notify('error', `No se pudo instalar la v${result.version} del launcher${result.error ? ` (${result.error})` : ''}. Probá de nuevo desde Ajustes › Reiniciar y actualizar.`);
+    notify('error', `No se pudo instalar la v${result.version} del launcher${result.error ? ` (${result.error})` : ''}. Probá de nuevo desde Ajustes › Reiniciar y actualizar.`, { kind: 'error', target: { section: 'settings' } });
   }
   const ready = await launcherUpdate.readStaged({ workDir: updatesDir(), current: app.getVersion() });
   if (ready) {
@@ -396,12 +400,12 @@ async function runJob(job, plugin, dl) {
     await installedStore.save();
     job.phase = 'done';
     job.message = (res.elevated ? 'Instalado con permisos de administrador' : 'Instalado') + (res.obs.length ? ' (con la fuente de OBS)' : '');
-    notify('success', `${plugin.name} ${plugin.version} instalado en ${installDir()}`);
+    notify('success', `${plugin.name} ${plugin.version} instalado en ${installDir()}`, { kind: 'installed', target: { plugin: plugin.id } });
     pingStats().catch(() => {});
   } catch (e) {
     job.phase = e.code === 'CANCELED' ? 'canceled' : 'error';
     job.message = e.message;
-    if (job.phase === 'error') notify('error', `${plugin.name}: ${e.message}`);
+    if (job.phase === 'error') notify('error', `${plugin.name}: ${e.message}`, { kind: 'error', target: { section: 'downloads' } });
   } finally {
     job.finishedAt = Date.now();
     await fsp.rm(zipPath, { force: true }).catch(() => {});
@@ -418,7 +422,7 @@ async function uninstall(pluginId) {
   if (inst.obs?.length) await uninstallObsModules({ dirs: inst.obs, obsDir: path.dirname(inst.obs[0]), runElevated });
   delete installedStore.get('plugins')[pluginId];
   await installedStore.save();
-  notify('info', `${name} desinstalado`);
+  notify('info', `${name} desinstalado`, { kind: 'uninstalled', target: { plugin: pluginId } });
   pingStats().catch(() => {});
   return fullState();
 }
@@ -464,7 +468,7 @@ function registerIpc() {
     });
     if (r.canceled || !r.filePaths[0]) return null;
     await settings.set('installDir', r.filePaths[0]);
-    notify('info', `Carpeta de instalación cambiada a ${r.filePaths[0]}`);
+    notify('info', `Carpeta de instalación cambiada a ${r.filePaths[0]}`, { target: { section: 'settings' } });
     return fullState();
   });
   handle('dir:reset', async () => {
@@ -502,6 +506,17 @@ function registerIpc() {
   handle('notif:markRead', async () => {
     settings.get('notifications').forEach((n) => { n.read = true; });
     await settings.save();
+    return settings.get('notifications');
+  });
+  handle('notif:dismiss', async (id) => {
+    const list = settings.get('notifications');
+    const i = list.findIndex((n) => n.id === String(id));
+    if (i >= 0) { list.splice(i, 1); await settings.save(); }
+    return list;
+  });
+  handle('notif:read', async (id) => {
+    const n = settings.get('notifications').find((x) => x.id === String(id));
+    if (n && !n.read) { n.read = true; await settings.save(); }
     return settings.get('notifications');
   });
   handle('notif:clear', async () => {
@@ -664,7 +679,7 @@ app.whenReady().then(async () => {
   // Quien ya hizo la guía antes de 0.2.3 no vio el permiso: se le cuenta una sola vez dónde está.
   if (settings.get('onboarded') && !settings.get('statsAsked')) {
     await settings.set('statsAsked', true);
-    notify('info', 'Nuevo: podés ayudarnos con estadísticas anónimas, sin cuenta ni datos personales. Activalas en Ajustes › Conexión.');
+    notify('info', 'Nuevo: podés ayudarnos con estadísticas anónimas, sin cuenta ni datos personales. Activalas en Ajustes › Conexión.', { target: { section: 'settings' } });
   }
 });
 

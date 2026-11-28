@@ -37,6 +37,8 @@ contextBridge.exposeInMainWorld('hub', {
   createShortcuts: (opts) => invoke('app:shortcuts', opts),
   markNotificationsRead: () => invoke('notif:markRead'),
   clearNotifications: () => invoke('notif:clear'),
+  dismissNotification: (id) => invoke('notif:dismiss', id),
+  readNotification: (id) => invoke('notif:read', id),
   win: {
     minimize: () => invoke('win:minimize'),
     toggleMaximize: () => invoke('win:toggleMax'),

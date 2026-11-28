@@ -272,6 +272,7 @@ function applyAppState(st, render = true) {
   S.jobs = st.jobs ?? S.jobs;
   applyTheme(st.theme);
   renderNotifications();
+  renderNet();
   if (render) renderData();
 }
 
@@ -414,12 +415,28 @@ function heroEl() {
     ${m.meta ? `<div class="hero__meta">${m.meta.map(([k, v]) => `<div><b>${v}</b>${esc(k)}</div>`).join('')}</div>` : ''}
     ${m.actions.length ? `<div class="hero__actions">${m.actions.map(pillHtml).join('')}</div>` : ''}
   </div>`);
+  el.dataset.sig = heroSig(m);
   bindActions(el, m.actions);
   return el;
 }
 
+/** Firma del encabezado sin el chip de estado (que cambia con cada avance de una descarga). */
+const heroSig = (m) => JSON.stringify([m.eyebrow, m.title, m.sub, m.meta, m.notes, m.actions.map((a) => [a.label, !!a.primary, !!a.active, !!a.disabled, !!a.danger])]);
+
 function renderHero(animate = false) {
   const hero = $('#hero');
+  // Sin cambios reales no se rehace: con cada avance de una descarga se reemplazaban los botones bajo el
+  // puntero y un clic («Cancelar todas») podía perderse (EB-51). Si solo cambia el chip, se cambia el chip.
+  if (!animate) {
+    const current = $('.hero__inner:not(.is-leaving)', hero);
+    const m = heroModel();
+    const sig = heroSig(m);
+    if (current && current.dataset.sig === sig) {
+      const chip = $('.hero__chip', current);
+      if ((chip?.innerHTML ?? '') === (m.chip ?? '')) return;
+      if (chip && m.chip) { chip.innerHTML = m.chip; return; }
+    }
+  }
   const next = heroEl();
   const old = $$('.hero__inner', hero);
   if (!animate || reducedMotion()) {
@@ -919,9 +936,16 @@ function renderInstalled() {
       else if (a === 'reveal') act(() => hub.revealPlugin(id));
       else if (a === 'remove') uninstall(id);
     }));
+    row.dataset.id = id;
     body.append(row);
   });
+  // Rehacer la lista no mueve la lectura ni cierra «Novedades de vX» abiertas (EB-51).
+  const prevBody = $('.panel__body', slot);
+  const scrollTop = prevBody?.scrollTop ?? 0;
+  const openNews = new Set($$('.row[data-id] .row__news[open]', slot).map((d) => d.closest('.row').dataset.id));
+  for (const d of $$('.row[data-id] .row__news', panel)) if (openNews.has(d.closest('.row').dataset.id)) d.open = true;
   slot.replaceChildren(panel);
+  body.scrollTop = scrollTop;
 }
 
 // --- Descargas
@@ -1071,7 +1095,7 @@ function renderSettings() {
         <button class="pill pill--sm" data-a="test-notif">${ui.bell()}Probar aviso</button>
         <button class="pill pill--sm" data-a="guide">Ver la guía de inicio</button>
       </div>
-      <div class="field__help">${st.online ? (st.lastCheck ? `Última revisión: ${esc(ago(st.lastCheck))}. Se revisa al abrir, al volver a la ventana y cada 6 horas.` : 'Se revisa al abrir, al volver a la ventana y cada 6 horas.') : 'Sin conexión: se usan los plugins incluidos en el launcher.'}</div>
+      <div class="field__help">${st.online ? (st.lastCheck ? `Última revisión: ${esc(ago(st.lastCheck))}. Se revisa al abrir, al volver a la ventana y cada 6 horas.` : 'Se revisa al abrir, al volver a la ventana y cada 6 horas.') : 'Conexión apagada: se usan los plugins incluidos en el launcher.'}</div>
       ${launcherBlock(st)}
     </div>
     <div class="field">
@@ -1114,7 +1138,7 @@ function renderSettings() {
       S.catalog = r.catalog;
       S.meta = { source: r.source, warning: r.warning, errors: r.errors };
       applyAppState(r.state);
-      toast(r.warning ? 'error' : 'success', r.warning ?? (sw.checked ? 'Conectado al catálogo en línea' : 'Sin conexión: usando los plugins incluidos'));
+      toast(r.warning ? 'error' : 'success', r.warning ?? (sw.checked ? 'Conectado al catálogo en línea' : 'Conexión apagada: usando los plugins incluidos'));
     } else if (sw.dataset.set === 'stats') {
       const r = await act(() => hub.setStats(sw.checked));
       if (!r) { sw.checked = !sw.checked; return; }
@@ -1476,29 +1500,216 @@ function toast(level, text) {
   setTimeout(() => { t.classList.add('is-leaving'); setTimeout(() => t.remove(), 320); }, level === 'error' ? 6500 : 3800);
 }
 
+// Tipo de notificación → ícono (las anteriores a 0.2.5 solo traen el nivel: success, error, info).
+const NOTIF_KIND = {
+  new: { icon: ui.sparkle, label: 'Nuevo' },
+  update: { icon: ui.update, label: 'Actualización' },
+  installed: { icon: ui.check, label: 'Instalado' },
+  uninstalled: { icon: ui.removed, label: 'Desinstalado' },
+  launcher: { icon: ui.app, label: 'Launcher' },
+  error: { icon: ui.warn, label: 'Error' },
+  success: { icon: ui.check, label: 'Listo' },
+  info: { icon: ui.info, label: 'Aviso' },
+};
+const SECTION_NAME = { featured: 'Destacado', catalog: 'Catálogo', installed: 'Instalados', downloads: 'Descargas', settings: 'Ajustes' };
+
+/** Adónde lleva una notificación (solo destinos que existen ahora: un plugin del catálogo o una sección). */
+function notifTarget(n) {
+  const t = n.target;
+  if (t?.plugin && pluginById(t.plugin)) {
+    const label = n.kind === 'update' ? 'Ver actualización' : n.kind === 'uninstalled' ? 'Ver plugin' : 'Ver ficha';
+    return { label, run: () => openSheet(t.plugin) };
+  }
+  if (t?.section && SECTION_NAME[t.section]) return { label: `Ir a ${SECTION_NAME[t.section]}`, run: () => go(t.section) };
+  return null;
+}
+
+/** «Hoy», «Ayer» o la fecha, para agrupar la lista. */
+function dayLabel(time) {
+  const d = new Date(time);
+  const today = new Date();
+  const start = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const days = Math.round((start(today) - start(d)) / 86400000);
+  if (days <= 0) return 'Hoy';
+  if (days === 1) return 'Ayer';
+  return d.toLocaleDateString('es', { day: 'numeric', month: 'long', ...(d.getFullYear() === today.getFullYear() ? {} : { year: 'numeric' }) });
+}
+
 function renderNotifications() {
   const list = S.app.notifications ?? [];
   const unread = list.filter((n) => !n.read).length;
   const badge = $('#notif-badge');
   badge.hidden = unread === 0;
   badge.textContent = unread > 9 ? '9+' : String(unread);
-  $('#notif-list').innerHTML = list.length
-    ? list.map((n) => `<li class="notif${n.read ? '' : ' is-unread'}"><span class="notif__icon notif__icon--${n.level}">${(LEVEL_ICON[n.level] ?? ui.info)()}</span><div>${esc(n.text)}<span class="notif__time">${esc(ago(n.time))}</span></div></li>`).join('')
-    : '<li class="notif-empty">No tenés notificaciones.</li>';
+  $('#btn-notif').title = unread ? `Notificaciones · ${unread} sin leer` : 'Notificaciones';
+  const box = $('#notif-list');
+  if (!list.length) {
+    box.innerHTML = `<li class="notif-empty"><span class="notif-empty__icon">${ui.bell()}</span>No tenés notificaciones.<span>Te avisamos acá cuando haya plugins nuevos, actualizaciones o algo para resolver.</span></li>`;
+  } else {
+    let day = '';
+    box.innerHTML = list.map((n) => {
+      const kind = NOTIF_KIND[n.kind] ?? NOTIF_KIND[n.level] ?? NOTIF_KIND.info;
+      const target = notifTarget(n);
+      const head = dayLabel(n.time);
+      const group = head !== day ? `<li class="notif-day" role="presentation">${esc(head)}</li>` : '';
+      day = head;
+      return `${group}<li class="notif notif--${esc(n.kind ?? n.level)}${n.read ? '' : ' is-unread'}${target ? ' is-link' : ''}" data-id="${esc(n.id)}">
+        <span class="notif__icon">${kind.icon()}</span>
+        <div class="notif__body">${target ? `<button class="notif__main" data-n="open" aria-label="${esc(`${n.text} · ${target.label}`)}">` : '<div class="notif__main">'}
+          <span class="notif__text">${esc(n.text)}</span>
+          <span class="notif__meta"><span class="notif__time" data-time="${Number(n.time)}">${esc(ago(n.time))}</span>${target ? `<span class="notif__go">${esc(target.label)}${ui.arrowR()}</span>` : ''}</span>
+        ${target ? '</button>' : '</div>'}</div>
+        <button class="notif__dismiss" data-n="dismiss" title="Quitar esta notificación" aria-label="Quitar esta notificación">${ui.close()}</button>
+        ${n.read ? '' : '<span class="notif__dot" aria-label="Sin leer"></span>'}
+      </li>`;
+    }).join('');
+    for (const li of $$('.notif', box)) {
+      const n = list.find((x) => x.id === li.dataset.id);
+      $('[data-n="open"]', li)?.addEventListener('click', () => {
+        const target = notifTarget(n);
+        togglePop('#notif-pop', false);
+        if (!n.read) hub.readNotification(n.id).then((l) => { S.app.notifications = l; renderNotifications(); }).catch(() => {});
+        target?.run();
+      });
+      $('[data-n="dismiss"]', li).addEventListener('click', async (e) => {
+        e.stopPropagation();
+        const l = await act(() => hub.dismissNotification(n.id));
+        if (l) { S.app.notifications = l; renderNotifications(); }
+      });
+    }
+  }
   $('#notif-read').hidden = unread === 0;
   $('#notif-clear').hidden = list.length === 0;
 }
 
+/** Con la lista abierta, las horas relativas («hace 3 min») se mantienen al día. */
+let notifClock = 0;
+function tickNotifTimes() {
+  for (const el of $$('#notif-list .notif__time')) el.textContent = ago(Number(el.dataset.time));
+}
+
+// ===================================================================== conexión (ícono de red)
+
+/**
+ * Estado real de la conexión: internet del equipo, si el launcher tiene permitido conectarse y de dónde salió
+ * el catálogo (en línea, copia guardada o integrado). Devuelve el ícono, el título y las líneas del panel.
+ */
+function connection() {
+  const st = S.app;
+  const internet = navigator.onLine;
+  const allowed = !!st.online;
+  const source = S.meta.source;
+  const pending = updatesCount();
+  const launcher = ['available', 'ready'].includes(st.launcher?.phase) ? st.launcher.update?.version : null;
+  const checked = st.lastCheck ? ago(st.lastCheck) : null;
+  let state;
+  if (st.demo) state = 'demo';
+  else if (!internet) state = 'offline';
+  else if (!allowed) state = 'disabled';
+  else if (source !== 'remote') state = 'stale';
+  else state = 'ok';
+  const title = {
+    demo: 'Modo demo: catálogo de prueba local',
+    offline: 'Sin conexión a internet',
+    disabled: 'Conexión apagada en ZUENA Plugins',
+    stale: 'Conectado, pero no se pudo revisar el catálogo',
+    ok: pending || launcher ? 'Conectado · hay actualizaciones' : 'Conectado · todo al día',
+  }[state];
+  const lines = [
+    { icon: ui.globe, label: 'Internet', value: internet ? 'Conectado' : 'Sin conexión', tone: internet ? 'ok' : 'bad' },
+    {
+      icon: ui.catalog, label: 'Catálogo',
+      value: state === 'demo' ? 'Servidor de prueba local'
+        : !allowed ? 'Integrado: la conexión está apagada'
+          : source === 'remote' ? `En línea${checked ? ` · revisado ${checked}` : ''}`
+            : source === 'cache' ? 'Copia guardada: no se pudo descargar' : 'Integrado: no se pudo descargar',
+      tone: state === 'ok' || state === 'demo' ? 'ok' : state === 'disabled' ? 'muted' : 'warn',
+      note: state === 'stale' && S.meta.warning ? S.meta.warning : null,
+    },
+    {
+      icon: ui.update, label: 'Actualizaciones',
+      value: !allowed && !st.demo ? 'Sin revisar (conexión apagada)'
+        : [pending ? `${pending} ${pending === 1 ? 'plugin' : 'plugins'} con versión nueva` : '', launcher ? `Launcher v${launcher}` : ''].filter(Boolean).join(' · ') || 'Todo al día',
+      tone: pending || launcher ? 'warn' : !allowed && !st.demo ? 'muted' : 'ok',
+    },
+  ];
+  const actions = [];
+  if (!st.demo && internet && !allowed) actions.push({ id: 'enable', label: 'Activar conexión', primary: true });
+  if (!st.demo && internet && allowed) actions.push({ id: 'check', label: S.checking ? 'Buscando…' : 'Buscar ahora', primary: state === 'stale', disabled: S.checking });
+  if (pending) actions.push({ id: 'installed', label: `Ver ${pending === 1 ? 'la actualización' : 'actualizaciones'}`, primary: state === 'ok' });
+  if (launcher) actions.push({ id: 'launcher', label: 'Actualizar el launcher' });
+  actions.push({ id: 'settings', label: 'Ajustes de conexión' });
+  return { state, title, lines, actions };
+}
+
+function renderNet() {
+  const c = connection();
+  const el = $('#net');
+  el.innerHTML = `${c.state === 'offline' || c.state === 'disabled' ? ui.wifiOff() : ui.wifi()}${c.state === 'stale' || (c.state === 'ok' && c.title.includes('actualizaciones')) ? '<span class="sys__net-dot"></span>' : ''}`;
+  el.className = `sys__net is-${c.state}`;
+  el.title = c.title;
+  el.setAttribute('aria-label', `${c.title}. Ver estado de la conexión`);
+  const pop = $('#net-pop');
+  if (!pop) return;
+  pop.innerHTML = html`<div class="pop__head"><strong>Conexión</strong><span class="net__state net__state--${c.state}">${esc(c.title)}</span></div>
+    <ul class="net__lines">${c.lines.map((l) => `<li class="net__line net__line--${l.tone}"><span class="net__icon">${l.icon()}</span>
+      <span><span class="net__label">${esc(l.label)}</span><span class="net__value">${esc(l.value)}</span>${l.note ? `<span class="net__note">${esc(l.note)}</span>` : ''}</span></li>`).join('')}</ul>
+    <div class="net__actions">${c.actions.map((a) => `<button class="pill pill--sm${a.primary ? ' pill--primary' : ''}" data-net="${a.id}"${a.disabled ? ' disabled' : ''}>${esc(a.label)}</button>`).join('')}</div>`;
+  for (const b of $$('[data-net]', pop)) b.addEventListener('click', () => netAction(b.dataset.net));
+}
+
+async function netAction(id) {
+  if (id === 'check') {
+    S.checking = true;
+    renderNet();
+    const r = await act(() => hub.checkOnline());
+    S.checking = false;
+    if (r) {
+      S.catalog = r.catalog;
+      S.meta = { source: r.source, warning: r.warning, errors: r.errors };
+      applyAppState(r.state);
+      toast(r.warning ? 'error' : 'success', r.warning ?? 'Catálogo y launcher revisados');
+    }
+    renderNet();
+    return;
+  }
+  if (id === 'enable') {
+    const r = await act(() => hub.setOnline(true));
+    if (r) {
+      S.catalog = r.catalog;
+      S.meta = { source: r.source, warning: r.warning, errors: r.errors };
+      applyAppState(r.state);
+      toast(r.warning ? 'error' : 'success', r.warning ?? 'Conectado al catálogo en línea');
+    }
+    renderNet();
+    return;
+  }
+  togglePop('#net-pop', false);
+  if (id === 'installed') go('installed');
+  else if (id === 'launcher' || id === 'settings') {
+    go('settings');
+    // Ajustes se arma al entrar: se lleva la vista a la sección de conexión.
+    requestAnimationFrame(() => $('.scene[data-scene="settings"] [data-field="online"]')?.scrollIntoView({ block: 'start' }));
+  }
+}
+
+const POPS = { '#search-pop': '#btn-search', '#notif-pop': '#btn-notif', '#net-pop': '#net' };
 function togglePop(id, force) {
   const pop = $(id);
   const open = force ?? !pop.classList.contains('is-open');
-  for (const other of ['#search-pop', '#notif-pop']) {
+  for (const other of Object.keys(POPS)) {
     if (other !== id && $(other).classList.contains('is-open')) togglePop(other, false);
   }
   pop.classList.toggle('is-open', open);
-  const btn = id === '#search-pop' ? $('#btn-search') : $('#btn-notif');
+  const btn = $(POPS[id]);
   btn.classList.toggle('is-open', open);
+  btn.setAttribute('aria-expanded', String(open));
   if (id === '#search-pop' && open) setTimeout(() => $('#search-input').focus(), 30);
+  if (id === '#net-pop' && open) renderNet();
+  if (id === '#notif-pop') {
+    clearInterval(notifClock);
+    if (open) { tickNotifTimes(); notifClock = setInterval(tickNotifTimes, 30000); }
+  }
   if (id === '#notif-pop' && !open && S.app.notifications?.some((n) => !n.read)) {
     hub.markNotificationsRead().then((l) => { S.app.notifications = l; renderNotifications(); }).catch(() => {});
   }
@@ -1515,6 +1726,7 @@ function renderData() {
   renderSettings();
   renderHero(false);
   refreshSheet();
+  renderNet();
   markNewsShown();
 }
 
@@ -1527,14 +1739,6 @@ function startClock() {
     setTimeout(tick, 1000 - (Date.now() % 1000));
   };
   tick();
-}
-function renderNet() {
-  const el = $('#net');
-  const on = navigator.onLine;
-  el.innerHTML = on ? ui.wifi() : ui.wifiOff();
-  el.classList.toggle('is-off', !on);
-  el.title = on ? 'Conectado a internet' : 'Sin conexión: no se puede descargar';
-  el.setAttribute('aria-label', el.title);
 }
 function setMaxIcon(max) {
   const b = $('#win-max');
@@ -1556,6 +1760,7 @@ function bindChrome() {
   $('#search-clear').innerHTML = ui.close();
   $('#btn-search').addEventListener('click', () => togglePop('#search-pop'));
   $('#btn-notif').addEventListener('click', () => togglePop('#notif-pop'));
+  $('#net').addEventListener('click', () => togglePop('#net-pop'));
   $('#btn-theme').addEventListener('click', async () => {
     const next = effectiveDark() ? 'light' : 'dark';
     const r = await act(() => hub.setTheme(next));
@@ -1582,9 +1787,8 @@ function bindChrome() {
   $('#search-clear').addEventListener('click', () => { setQuery(''); input.focus(); });
 
   document.addEventListener('pointerdown', (e) => {
-    if (!e.target.closest('.pop, #btn-search, #btn-notif')) {
-      if ($('#search-pop').classList.contains('is-open')) togglePop('#search-pop', false);
-      if ($('#notif-pop').classList.contains('is-open')) togglePop('#notif-pop', false);
+    if (!e.target.closest('.pop, #btn-search, #btn-notif, #net')) {
+      for (const id of Object.keys(POPS)) if ($(id).classList.contains('is-open')) togglePop(id, false);
     }
   });
   $('#sheet').addEventListener('pointerdown', (e) => { if (e.target === e.currentTarget) closeSheet(); });
@@ -1597,8 +1801,7 @@ function bindChrome() {
       if (!$('#modal').hidden) return closeModal(false);
       if (lightboxOpen()) return closeLightbox();
       if (S.sheetId) return closeSheet();
-      if ($('#search-pop').classList.contains('is-open')) return togglePop('#search-pop', false);
-      if ($('#notif-pop').classList.contains('is-open')) return togglePop('#notif-pop', false);
+      for (const id of Object.keys(POPS)) if ($(id).classList.contains('is-open')) return togglePop(id, false);
       return undefined;
     }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') { e.preventDefault(); return togglePop('#search-pop', true); }
@@ -1617,7 +1820,11 @@ function bindChrome() {
     if (S.section === 'catalog' && (e.key === ',' || e.key === '.')) moveWall(e.key === '.' ? 1 : -1);
     return undefined;
   });
-  window.addEventListener('online', renderNet);
+  // Al volver internet se revisa sola (si el usuario permitió la conexión); al cortarse, el ícono lo dice.
+  window.addEventListener('online', () => {
+    renderNet();
+    if (S.app.online && !S.app.demo && !S.checking) netAction('check');
+  });
   window.addEventListener('offline', renderNet);
 }
 
@@ -1709,6 +1916,7 @@ async function init() {
     if (l.phase === 'error' && before !== 'error') toast('error', `No se pudo descargar la actualización: ${l.message}`);
     renderDock();
     if (before === 'download' && l.phase === 'download' && updateLauncherProgress()) return;
+    renderNet();
     if (S.section === 'settings') renderSettings();
   });
   // Hasta terminar la guía de inicio, Destacado está tapado: nada cuenta como visto.

@@ -125,7 +125,7 @@ function markSeen(seen, catalog, keys) {
  * Plugins que aparecieron en el catálogo desde la última revisión, y los que pasaron de «Próximamente»
  * a disponibles. La primera vez (sin registro previo) solo se guarda el estado: no hay avisos.
  * @param {Record<string, string>|null} known   id → estado ('available' | 'coming-soon') de la última revisión
- * @returns {{known: Record<string, string>, added: object[], released: object[], messages: string[]}}
+ * @returns {{known: Record<string, string>, added: object[], released: object[], messages: {text: string, pluginId: string|null}[]}}
  */
 function catalogChanges(known, catalog) {
   const plugins = catalog?.plugins ?? [];
@@ -133,14 +133,18 @@ function catalogChanges(known, catalog) {
   const first = !known || Object.keys(known).length === 0;
   const added = first ? [] : plugins.filter((p) => !(p.id in known));
   const released = first ? [] : plugins.filter((p) => known[p.id] === 'coming-soon' && p.status === 'available');
+  // Cada aviso lleva su plugin (al tocarlo abre la ficha); el aviso agrupado lleva a Destacado.
   const messages = [];
   if (added.length > MAX_NOTIFY_EACH) {
-    messages.push(`${added.length} plugins nuevos en el catálogo. Miralos en Destacado.`);
+    messages.push({ text: `${added.length} plugins nuevos en el catálogo. Miralos en Destacado.`, pluginId: null });
   } else {
     for (const p of added) {
-      messages.push(p.status === 'coming-soon'
-        ? `Próximamente: ${p.name}. Podés pedir que te avisemos cuando salga.`
-        : `Nuevo plugin: ${p.name}. Miralo en Destacado.`);
+      messages.push({
+        text: p.status === 'coming-soon'
+          ? `Próximamente: ${p.name}. Podés pedir que te avisemos cuando salga.`
+          : `Nuevo plugin: ${p.name}. Miralo en Destacado.`,
+        pluginId: p.id,
+      });
     }
   }
   return { known: next, added, released, messages };

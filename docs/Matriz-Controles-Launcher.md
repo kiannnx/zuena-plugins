@@ -21,7 +21,8 @@ actualizado: 2026-11-28
 | `Marcar leídas` / `Borrar todo` | Persisten en `settings.json` | E2E idem |
 | `Oscuro` / `Claro` (`#btn-theme`) | Alterna entre Modo Claro y Modo Oscuro oficial ZUENA (invierte logo y tokens `--z-*`) | E2E `Ajustes, apariencia oscura, ayuda y notificaciones` |
 | `Ayuda` | Modal con rutas VST3, re-escaneo por DAW y sección «Si Windows bloquea el plugin» (SmartScreen / Smart App Control) | E2E idem (comprueba la sección) |
-| Icono red | Estado real `navigator.onLine` | Render + eventos `online/offline` |
+| Ícono de conexión (botón, 0.2.5) | Cuatro estados: conectado y al día · conectado con algo para actualizar o catálogo sin revisar (punto) · conexión apagada en el launcher · sin internet (rojo). Abre el panel «Conexión»: Internet, Catálogo (en línea y cuándo se revisó, copia guardada con el motivo, integrado) y Actualizaciones (plugins y launcher). Botones: `Activar conexión` · `Buscar ahora` · `Ver actualizaciones` · `Actualizar el launcher` · `Ajustes de conexión`. Al volver internet revisa sola | E2E demo (panel) · E2E normal (apagada, sin internet y de vuelta) · E2E `self-update` (conectado con launcher pendiente) |
+| Notificaciones (0.2.5) | Agrupadas por día · ícono por tipo (nuevo, actualización, instalado, desinstalado, launcher, error, aviso) · tocar una lleva a su destino (ficha del plugin, Instalados, Descargas, Ajustes) y la marca leída · `✕` quita una sola · `Marcar leídas` · `Borrar todo` · horas al día con el panel abierto | E2E demo `Ajustes, apariencia oscura, ayuda y notificaciones` |
 | Reloj | Hora local, alineado al segundo | Render |
 | `—` `▢` `✕` / doble clic barra | Minimizar / maximizar-restaurar / cerrar | E2E `Controles de ventana`, `Cerrar cierra la app` |
 

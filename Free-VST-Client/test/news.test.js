@@ -126,8 +126,12 @@ test('catálogo: avisos de plugins nuevos y de los que dejan de ser «Próximame
   const c1 = catalogChanges(c0.known, second);
   assert.deepEqual(c1.added.map((p) => p.id), ['link', 'wave']);
   assert.deepEqual(c1.released.map((p) => p.id), ['vox']);
-  assert.deepEqual(c1.messages, ['Nuevo plugin: LINK. Miralo en Destacado.', 'Próximamente: WAVE. Podés pedir que te avisemos cuando salga.']);
+  assert.deepEqual(c1.messages, [
+    { text: 'Nuevo plugin: LINK. Miralo en Destacado.', pluginId: 'link' },
+    { text: 'Próximamente: WAVE. Podés pedir que te avisemos cuando salga.', pluginId: 'wave' },
+  ], 'cada aviso lleva su plugin');
   assert.deepEqual(catalogChanges(c1.known, second).messages, [], 'sin cambios, sin avisos');
   const burst = catalogOf(Array.from({ length: 5 }, (_, i) => plugin(`n${i}`, '1.0.0', [])));
-  assert.deepEqual(catalogChanges({ eq: 'available' }, burst).messages, ['5 plugins nuevos en el catálogo. Miralos en Destacado.'], 'muchos de golpe: un solo aviso');
+  assert.deepEqual(catalogChanges({ eq: 'available' }, burst).messages,
+    [{ text: '5 plugins nuevos en el catálogo. Miralos en Destacado.', pluginId: null }], 'muchos de golpe: un solo aviso');
 });

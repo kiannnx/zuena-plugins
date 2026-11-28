@@ -22,6 +22,39 @@ async function cachedElectronZipDir() {
   return undefined;
 }
 
+/**
+ * electron.exe oficial sin modificar. Electron no siempre deja el ejecutable en node_modules tras `npm ci`
+ * (en el CI faltaba): en ese caso se saca del zip oficial que el empaquetador usó (caché de Electron).
+ */
+async function stockElectronExe() {
+  const fromModules = path.join(path.dirname(require.resolve('electron/package.json')), 'dist', 'electron.exe');
+  if (await fs.access(fromModules).then(() => true, () => false)) return fromModules;
+  const dir = await cachedElectronZipDir();
+  if (!dir) throw new Error('No se encontró electron.exe ni el zip oficial de Electron en la caché');
+  const version = require('electron/package.json').version;
+  const zip = path.join(dir, `electron-v${version}-win32-x64.zip`);
+  const yauzl = require('yauzl');
+  const out = path.join(ROOT, 'dist', `electron-v${version}.exe`);
+  await new Promise((resolve, reject) => {
+    yauzl.open(zip, { lazyEntries: true }, (err, z) => {
+      if (err) return reject(err);
+      z.on('entry', (e) => {
+        if (e.fileName !== 'electron.exe') return z.readEntry();
+        z.openReadStream(e, (er, s) => {
+          if (er) return reject(er);
+          const w = require('node:fs').createWriteStream(out);
+          s.pipe(w);
+          w.on('finish', () => { z.close(); resolve(); });
+          w.on('error', reject);
+        });
+      });
+      z.on('end', () => reject(new Error(`electron.exe no está en ${zip}`)));
+      z.readEntry();
+    });
+  });
+  return out;
+}
+
 (async () => {
   const electronZipDir = await cachedElectronZipDir();
   const [appPath] = await packager({
@@ -43,8 +76,7 @@ async function cachedElectronZipDir() {
   // Smart App Control (EB-22): el packager reescribe los recursos del .exe (icono, metadatos y hash del
   // app.asar), así que cada build es un ejecutable sin reputación y Windows lo bloquea. Se usa el
   // electron.exe oficial sin modificar (renombrar no cambia su hash); el icono ZUENA lo aporta el acceso directo.
-  const stockExe = path.join(path.dirname(require.resolve('electron/package.json')), 'dist', 'electron.exe');
-  await fs.copyFile(stockExe, path.join(appPath, 'ZUENA Plugins.exe'));
+  await fs.copyFile(await stockElectronExe(), path.join(appPath, 'ZUENA Plugins.exe'));
   await fs.copyFile(path.join(__dirname, 'icon.ico'), path.join(appPath, 'ZUENA Plugins.ico'));
   await fs.writeFile(
     path.join(appPath, 'Probar en MODO DEMO.cmd'),
