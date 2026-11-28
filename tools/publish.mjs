@@ -119,6 +119,11 @@ async function publishLauncher() {
   console.log(`Empaquetando el launcher v${version}…`);
   if (!DRY) run(process.execPath, [join(CLIENT, 'build', 'package.js')], { cwd: CLIENT, stdio: 'inherit' });
   const appDir = join(CLIENT, 'dist', `${PRODUCT}-win32-x64`);
+  // EB-50: no se publica un launcher cuya actualización no se probó de punta a punta con este mismo paquete.
+  if (!DRY) {
+    console.log('Probando la autoactualización con el paquete recién armado…');
+    run(process.execPath, [join(CLIENT, 'e2e', 'self-update.js'), join(appDir, `${PRODUCT}.exe`)], { cwd: CLIENT, stdio: 'inherit' });
+  }
   const zip = join(CLIENT, 'dist', zipName(version));
   const installer = join(CLIENT, 'dist', setupName(version));
   if (!DRY) {

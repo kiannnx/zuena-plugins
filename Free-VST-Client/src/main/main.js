@@ -6,7 +6,7 @@ const os = require('node:os');
 const fsp = require('node:fs/promises');
 const { pathToFileURL } = require('node:url');
 
-const { loadCatalog, isAllowedUrl, resolveBundledUrls, compareVersions } = require('./core/catalog');
+const { loadCatalog, isAllowedUrl, isLoopbackUrl, resolveBundledUrls, compareVersions } = require('./core/catalog');
 const { download } = require('./core/downloader');
 const { installPackage, uninstallFiles, uninstallObsModules } = require('./core/installer');
 const { runElevated } = require('./core/elevate');
@@ -221,13 +221,24 @@ const publicLauncher = () => ({
 });
 const broadcastLauncher = () => send('launcher:update', publicLauncher());
 
+/** Manifiesto oficial; la E2E de autoactualización lo reemplaza por uno local (solo 127.0.0.1). */
+function launcherManifestUrl() {
+  const test = process.env.FREEVST_LAUNCHER_MANIFEST_URL;
+  try {
+    if (test && isLoopbackUrl(new URL(test))) return test;
+  } catch { /* URL inválida: se usa la oficial */ }
+  return dist.LAUNCHER_MANIFEST_URL;
+}
+
 async function checkLauncher() {
   if (DEMO || !settings.get('online')) return;
   try {
-    const m = await launcherUpdate.fetchManifest(dist.LAUNCHER_MANIFEST_URL);
+    const m = await launcherUpdate.fetchManifest(launcherManifestUrl());
     if (!launcherUpdate.isNewer(m, app.getVersion())) return;
     if (launcherInfo.phase === 'idle' || launcherInfo.update?.version !== m.version) {
-      launcherInfo = { ...launcherInfo, update: m, phase: launcherInfo.staged ? launcherInfo.phase : 'available' };
+      // Lo ya preparado sirve solo si es esta misma versión; si salió otra más nueva, se descarga esa.
+      const keep = launcherInfo.staged && launcherInfo.stagedVersion === m.version && launcherInfo.phase === 'ready';
+      launcherInfo = { ...launcherInfo, update: m, phase: keep ? 'ready' : launcherInfo.phase === 'download' ? 'download' : 'available', ...(keep ? {} : { staged: null, stagedVersion: null }) };
       broadcastLauncher();
     }
     if (settings.get('launcherNotified') !== m.version) {
@@ -259,6 +270,29 @@ function checkOnline({ force = false } = {}) {
   return checking;
 }
 
+const updatesDir = () => path.join(app.getPath('userData'), 'updates');
+
+/**
+ * Al arrancar: cuenta cómo terminó el último reemplazo y, si quedó una versión descargada sin instalar
+ * (el reemplazo falló o el usuario no reinició), la ofrece lista para instalar sin volver a descargarla.
+ */
+async function restoreLauncherUpdate() {
+  if (DEMO || !app.isPackaged) return;
+  const result = await launcherUpdate.takeResult(updatesDir());
+  if (result?.ok && result.version === app.getVersion()) {
+    notify('success', `ZUENA Plugins se actualizó a la v${result.version}.`);
+  } else if (result && !result.ok) {
+    notify('error', `No se pudo instalar la v${result.version} del launcher${result.error ? ` (${result.error})` : ''}. Probá de nuevo desde Ajustes › Reiniciar y actualizar.`);
+  }
+  const ready = await launcherUpdate.readStaged({ workDir: updatesDir(), current: app.getVersion() });
+  if (ready) {
+    launcherInfo = { ...launcherInfo, update: ready.manifest, phase: 'ready', staged: ready.staged, stagedVersion: ready.manifest.version, message: '' };
+    broadcastLauncher();
+  }
+  // Restos de un reemplazo interrumpido: la carpeta anterior ya no hace falta.
+  await fsp.rm(`${dist.runningRoot()}.anterior`, { recursive: true, force: true }).catch(() => {});
+}
+
 async function downloadLauncherUpdate() {
   const m = launcherInfo.update;
   if (!m) throw new Error('No hay una versión nueva del launcher');
@@ -269,9 +303,10 @@ async function downloadLauncherUpdate() {
   try {
     launcherInfo.staged = await launcherUpdate.prepareUpdate({
       manifest: m, appRoot: dist.runningRoot(), exeName: path.basename(process.execPath),
-      workDir: path.join(app.getPath('userData'), 'updates'),
+      workDir: updatesDir(),
       onProgress: (p) => { launcherInfo.received = p.received; launcherInfo.total = p.total; broadcastLauncher(); },
     });
+    launcherInfo.stagedVersion = m.version;
     launcherInfo.phase = 'ready';
   } catch (e) {
     launcherInfo.phase = 'error';
@@ -504,7 +539,10 @@ function registerIpc() {
   handle('launcher:download', () => downloadLauncherUpdate());
   handle('launcher:restart', async () => {
     if (launcherInfo.phase !== 'ready' || !launcherInfo.staged) throw new Error('La actualización todavía no está lista');
-    await launcherUpdate.applyOnExit({ pid: process.pid, appRoot: dist.runningRoot(), staged: launcherInfo.staged, exePath: process.execPath });
+    await launcherUpdate.applyOnExit({
+      pid: process.pid, appRoot: dist.runningRoot(), staged: launcherInfo.staged, exePath: process.execPath,
+      workDir: updatesDir(), version: launcherInfo.stagedVersion,
+    });
     setTimeout(() => app.quit(), 150);
     return true;
   });
@@ -612,6 +650,7 @@ app.whenReady().then(async () => {
   packageServer = await startPackageServer(packagesDir);
   if (DEMO) demoServer = await startDemoServer();
   registerIpc();
+  await restoreLauncherUpdate().catch(() => {});
   createWindow();
   // Copia instalada: el acceso del menú Inicio con el AppUserModelID habilita los avisos de Windows.
   if (app.isPackaged && dist.isInstalledCopy()) {

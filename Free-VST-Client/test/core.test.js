@@ -491,9 +491,73 @@ test('launcher: descarga verificada y prepara la versión nueva junto a la insta
     assert.equal(await fs.readFile(path.join(appRoot, 'ZUENA Plugins.exe'), 'utf8'), 'viejo', 'la instalación actual no se toca hasta cerrar');
     const bad = { ...manifest, win32: { ...manifest.win32, sha256: '0'.repeat(64) } };
     await assert.rejects(launcherUpdate.prepareUpdate({ manifest: bad, appRoot, exeName: 'ZUENA Plugins.exe', workDir: path.join(dir, 'work2') }), { code: 'CHECKSUM' });
+    // Lo preparado queda registrado: al volver a abrir se ofrece sin descargar de nuevo.
+    const again = await launcherUpdate.readStaged({ workDir: path.join(dir, 'work'), current: '0.2.4' });
+    assert.equal(again.staged, staged);
+    assert.equal(again.manifest.version, '9.9.9');
+    assert.equal(await launcherUpdate.readStaged({ workDir: path.join(dir, 'work'), current: '9.9.9' }), null, 'ya instalada: no se ofrece');
+    await assert.rejects(fs.stat(staged), { code: 'ENOENT' }, 'y se borra la copia que sobra');
   } finally {
     srv.close();
     await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+/** Instalación de prueba + versión preparada, y un «launcher» (node) que corre unos segundos. */
+async function fakeInstall(dir, appSeconds, cwdOf) {
+  const appRoot = path.join(dir, 'ZUENA Plugins');
+  const workDir = path.join(dir, 'updates');
+  await fs.mkdir(appRoot, { recursive: true });
+  await fs.mkdir(`${appRoot}.nuevo`, { recursive: true });
+  await fs.mkdir(workDir, { recursive: true });
+  await fs.writeFile(path.join(appRoot, 'version.txt'), 'viejo');
+  await fs.writeFile(path.join(`${appRoot}.nuevo`, 'version.txt'), 'nuevo');
+  const app = require('node:child_process').spawn(process.execPath, ['-e', `setTimeout(() => {}, ${appSeconds * 1000})`], { cwd: cwdOf(appRoot), stdio: 'ignore' });
+  return { appRoot, workDir, app };
+}
+async function waitResult(workDir, ms) {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    const r = await launcherUpdate.takeResult(workDir);
+    if (r) return r;
+    await new Promise((res) => setTimeout(res, 250));
+  }
+  return null;
+}
+
+test('EB-50: el reemplazo funciona aunque el launcher se haya abierto desde su propia carpeta', { skip: process.platform !== 'win32', timeout: 60000 }, async () => {
+  const dir = await tmp();
+  const { appRoot, workDir, app } = await fakeInstall(dir, 1.5, (root) => root);
+  // Como lo abre el acceso directo («Iniciar en» = carpeta de la app): el proceso que pide el reemplazo está ahí.
+  const before = process.cwd();
+  process.chdir(appRoot);
+  try {
+    await launcherUpdate.applyOnExit({ pid: app.pid, appRoot, staged: `${appRoot}.nuevo`, exePath: path.join(appRoot, 'no-existe.exe'), workDir, version: '9.9.9' });
+  } finally {
+    process.chdir(before);
+  }
+  const r = await waitResult(workDir, 40000);
+  assert.deepEqual(r, { ok: true, version: '9.9.9', error: '' });
+  assert.equal(await fs.readFile(path.join(appRoot, 'version.txt'), 'utf8'), 'nuevo');
+  await assert.rejects(fs.stat(`${appRoot}.nuevo`), { code: 'ENOENT' });
+  await assert.rejects(fs.stat(`${appRoot}.anterior`), { code: 'ENOENT' });
+});
+
+test('EB-50: si Windows no deja reemplazar, la instalación queda intacta y el error se informa', { skip: process.platform !== 'win32', timeout: 60000 }, async () => {
+  const dir = await tmp();
+  // Un proceso ajeno parado dentro de la carpeta de la app durante todo el intento.
+  const { appRoot, workDir, app } = await fakeInstall(dir, 0.2, (root) => root);
+  const holder = require('node:child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 30000)'], { cwd: appRoot, stdio: 'ignore' });
+  try {
+    await launcherUpdate.applyOnExit({ pid: app.pid, appRoot, staged: `${appRoot}.nuevo`, exePath: path.join(appRoot, 'no-existe.exe'), workDir, version: '9.9.9' });
+    const r = await waitResult(workDir, 40000);
+    assert.equal(r.ok, false);
+    assert.equal(r.version, '9.9.9');
+    assert.ok(r.error.length > 0, 'trae el motivo');
+    assert.equal(await fs.readFile(path.join(appRoot, 'version.txt'), 'utf8'), 'viejo', 'la versión instalada sigue funcionando');
+    assert.equal(await fs.readFile(path.join(`${appRoot}.nuevo`, 'version.txt'), 'utf8'), 'nuevo', 'la descargada queda para reintentar');
+  } finally {
+    holder.kill();
   }
 });
 

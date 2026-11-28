@@ -19,7 +19,7 @@
     "icon": "electron build/make-icon.js",
     "release": "node build/pack-eq.js --all && node build/package.js && node build/install-local.js",
     "perf": "node e2e/perf.js",
-    "e2e:packaged": "node e2e/install-self.js && node e2e/online.js \"dist/ZUENA Plugins-win32-x64/ZUENA Plugins.exe\"",
+    "e2e:packaged": "node e2e/install-self.js && node e2e/self-update.js && node e2e/online.js \"dist/ZUENA Plugins-win32-x64/ZUENA Plugins.exe\"",
     "e2e:online": "node e2e/online.js"
   },
   "devDependencies": {

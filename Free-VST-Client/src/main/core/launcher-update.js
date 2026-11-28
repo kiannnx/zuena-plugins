@@ -74,37 +74,91 @@ async function prepareUpdate({ manifest, appRoot, exeName, workDir, signal, onPr
   await fsp.rm(staged, { recursive: true, force: true });
   await fsp.cp(found, staged, { recursive: true });
   await fsp.rm(unpack, { recursive: true, force: true }).catch(() => {});
+  // Constancia de lo preparado: si el reemplazo falla, al volver a abrir se ofrece de nuevo sin descargar.
+  await fsp.writeFile(stagedInfoPath(workDir), JSON.stringify({ staged, manifest }), 'utf8');
   return staged;
 }
 
+const stagedInfoPath = (workDir) => path.join(workDir, 'staged.json');
+const resultPath = (workDir) => path.join(workDir, 'result.json');
+
 /**
- * Lanza un PowerShell oculto que espera a que termine `pid`, cambia la carpeta por la preparada
- * (con vuelta atrás si algo falla) y vuelve a abrir la app. Las rutas viajan en un JSON, no en la línea de comandos.
+ * Al arrancar: la versión ya descargada y lista para instalar (si sigue en disco y es más nueva que la que
+ * corre), o null. Si ya no sirve (se instaló o es vieja), se borran la constancia y la carpeta preparada.
  */
-async function applyOnExit({ pid, appRoot, staged, exePath }) {
+async function readStaged({ workDir, current }) {
+  let info = null;
+  try { info = JSON.parse(await fsp.readFile(stagedInfoPath(workDir), 'utf8')); } catch { return null; }
+  const manifest = parseManifest({ schema: 1, ...info?.manifest, downloads: { win32: info?.manifest?.win32 } });
+  const exists = typeof info?.staged === 'string' && await fsp.stat(info.staged).then((s) => s.isDirectory(), () => false);
+  if (manifest && exists && isNewer(manifest, current)) return { manifest, staged: info.staged };
+  await fsp.rm(stagedInfoPath(workDir), { force: true }).catch(() => {});
+  if (exists) await fsp.rm(info.staged, { recursive: true, force: true }).catch(() => {});
+  return null;
+}
+
+/** Al arrancar: el resultado del último reemplazo (lo escribe el script), una sola vez. */
+async function takeResult(workDir) {
+  const file = resultPath(workDir);
+  try {
+    const r = JSON.parse((await fsp.readFile(file, 'utf8')).replace(/^﻿/, ''));
+    return r && typeof r.ok === 'boolean' ? { ok: r.ok, version: String(r.version ?? ''), error: String(r.error ?? '').slice(0, 300) } : null;
+  } catch {
+    return null;
+  } finally {
+    await fsp.rm(file, { force: true }).catch(() => {});
+  }
+}
+
+/**
+ * Lanza un PowerShell oculto que espera a que se cierre la app (el proceso principal y todos los que corren
+ * desde su carpeta), cambia la carpeta por la preparada (con vuelta atrás si algo falla, reintentando unos
+ * segundos si Windows todavía la tiene en uso), deja el resultado en `result.json` y vuelve a abrir la app.
+ * Corre desde la carpeta temporal: si arrancara dentro de la carpeta de la app (los accesos directos la usan
+ * como «Iniciar en»), Windows no deja renombrarla (EB-50). Las rutas viajan en un JSON, no en la línea de comandos.
+ */
+async function applyOnExit({ pid, appRoot, staged, exePath, workDir, version }) {
   const dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'zuena-update-'));
   const cfg = path.join(dir, 'update.json');
   const script = path.join(dir, 'update.ps1');
-  await fsp.writeFile(cfg, JSON.stringify({ pid, appRoot, staged, old: `${appRoot}.anterior`, exePath }), 'utf8');
+  await fsp.writeFile(cfg, JSON.stringify({ pid, appRoot, staged, old: `${appRoot}.anterior`, exePath, result: resultPath(workDir), info: stagedInfoPath(workDir), version }), 'utf8');
   await fsp.writeFile(script, `﻿$ErrorActionPreference = 'Stop'
 $c = Get-Content -Raw -Encoding UTF8 -LiteralPath '${cfg.replace(/'/g, "''")}' | ConvertFrom-Json
-for ($i = 0; $i -lt 300; $i++) { if (-not (Get-Process -Id $c.pid -ErrorAction SilentlyContinue)) { break }; Start-Sleep -Milliseconds 200 }
-Start-Sleep -Milliseconds 400
-try {
-  if (Test-Path -LiteralPath $c.old) { Remove-Item -LiteralPath $c.old -Recurse -Force }
-  Rename-Item -LiteralPath $c.appRoot -NewName (Split-Path -Leaf $c.old)
-  try { Rename-Item -LiteralPath $c.staged -NewName (Split-Path -Leaf $c.appRoot) }
-  catch { Rename-Item -LiteralPath $c.old -NewName (Split-Path -Leaf $c.appRoot); throw }
+Set-Location -LiteralPath $env:TEMP
+$prefix = ($c.appRoot.TrimEnd('\\') + '\\').ToLowerInvariant()
+function Test-AppRunning {
+  if (Get-Process -Id $c.pid -ErrorAction SilentlyContinue) { return $true }
+  foreach ($p in Get-Process -ErrorAction SilentlyContinue) {
+    try { if ($p.Path -and $p.Path.ToLowerInvariant().StartsWith($prefix)) { return $true } } catch { }
+  }
+  return $false
+}
+for ($i = 0; $i -lt 150; $i++) { if (-not (Test-AppRunning)) { break }; Start-Sleep -Milliseconds 200 }
+$ok = $false; $err = ''
+for ($try = 0; $try -lt 25 -and -not $ok; $try++) {
+  try {
+    if (Test-Path -LiteralPath $c.old) { Remove-Item -LiteralPath $c.old -Recurse -Force }
+    Rename-Item -LiteralPath $c.appRoot -NewName (Split-Path -Leaf $c.old)
+    try { Rename-Item -LiteralPath $c.staged -NewName (Split-Path -Leaf $c.appRoot) }
+    catch { Rename-Item -LiteralPath $c.old -NewName (Split-Path -Leaf $c.appRoot); throw }
+    $ok = $true
+  } catch { $err = $_.Exception.Message; Start-Sleep -Milliseconds 400 }
+}
+if ($ok) {
   Remove-Item -LiteralPath $c.old -Recurse -Force -ErrorAction SilentlyContinue
-} catch { }
-Start-Process -FilePath $c.exePath
+  Remove-Item -LiteralPath $c.info -Force -ErrorAction SilentlyContinue
+}
+$res = @{ ok = $ok; version = $c.version; error = $err } | ConvertTo-Json -Compress
+[IO.File]::WriteAllText($c.result, $res, (New-Object Text.UTF8Encoding $false))
+try { Start-Process -FilePath $c.exePath -WorkingDirectory (Split-Path -Parent $c.exePath) } catch { }
+Set-Location -LiteralPath $env:TEMP
 Remove-Item -LiteralPath (Split-Path -Parent $MyInvocation.MyCommand.Path) -Recurse -Force -ErrorAction SilentlyContinue
 `, 'utf8');
   // `cmd /c start` crea un proceso independiente que sobrevive al cierre de la app. Un PowerShell
   // "detached" sin consola no llega a arrancar, y un hijo común muere con el proceso padre.
   const line = `/d /s /c "start "" /min powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File "${script}""`;
-  const child = spawn('cmd.exe', [line], { windowsVerbatimArguments: true, detached: true, stdio: 'ignore', windowsHide: true });
+  const child = spawn('cmd.exe', [line], { cwd: dir, windowsVerbatimArguments: true, detached: true, stdio: 'ignore', windowsHide: true });
   child.unref();
 }
 
-module.exports = { parseManifest, fetchManifest, isNewer, prepareUpdate, applyOnExit, findAppRoot };
+module.exports = { parseManifest, fetchManifest, isNewer, prepareUpdate, applyOnExit, findAppRoot, readStaged, takeResult };

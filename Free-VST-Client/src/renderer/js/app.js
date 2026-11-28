@@ -1019,14 +1019,17 @@ function launcherBlock(st) {
   const l = st.launcher ?? {};
   if (st.demo) return '';
   const pct = l.total ? Math.round((l.received / l.total) * 100) : 0;
-  const notes = l.update?.notes?.length ? `<ul class="lu__notes">${l.update.notes.map((n) => `<li>${esc(n)}</li>`).join('')}</ul>` : '';
   let body = `<div class="lu__line"><span class="lu__ver">ZUENA Plugins v${esc(st.appVersion)}</span>${st.online ? '<span class="chip chip--ok">Al día</span>' : ''}</div>`;
   if (l.update && ['available', 'download', 'ready', 'error'].includes(l.phase)) {
+    const v = esc(l.update.version);
+    // Qué versión tenés y cuál se instala, sin ambigüedad; los cambios llevan su versión.
+    const notes = l.update.notes?.length
+      ? `<div class="lu__head">Novedades de la v${v}</div><ul class="lu__notes">${l.update.notes.map((n) => `<li>${esc(n)}</li>`).join('')}</ul>` : '';
     const action = l.phase === 'download'
       ? `<div class="progress"><span class="progress__fill" style="transform:scaleX(${pct / 100})"></span></div><div class="lu__pct">Descargando · ${pct}%</div>`
-      : l.phase === 'ready' ? '<button class="pill pill--primary pill--sm" data-a="launcher-restart">Reiniciar y actualizar</button>'
-        : `<button class="pill pill--primary pill--sm" data-a="launcher-download">${l.phase === 'error' ? 'Reintentar' : 'Descargar actualización'}</button>${l.phase === 'error' ? `<div class="note">${esc(l.message)}</div>` : ''}`;
-    body = `<div class="lu__line"><span class="lu__ver">ZUENA Plugins v${esc(st.appVersion)}</span><span class="chip chip--update">v${esc(l.update.version)} disponible</span></div>${notes}<div class="field__actions">${action}</div>`;
+      : l.phase === 'ready' ? `<button class="pill pill--primary pill--sm" data-a="launcher-restart">Reiniciar y actualizar a la v${v}</button><div class="field__help">Ya está descargada. ZUENA Plugins se cierra, se actualiza y se vuelve a abrir solo en unos segundos.</div>`
+        : `<button class="pill pill--primary pill--sm" data-a="launcher-download">${l.phase === 'error' ? 'Reintentar' : `Descargar la v${v}`}</button>${l.phase === 'error' ? `<div class="note">${esc(l.message)}</div>` : ''}`;
+    body = `<div class="lu__line"><span class="lu__ver">Tenés la v${esc(st.appVersion)}</span><span class="chip chip--update">v${v} disponible</span></div>${notes}<div class="field__actions">${action}</div>`;
   }
   if (l.packaged && !l.installed) {
     body += `<div class="note note--info">Esta copia se abrió desde una carpeta descargada. Instalala en el equipo para tener accesos directos y actualizaciones automáticas.</div>
@@ -1153,7 +1156,25 @@ function renderSettings() {
   on('save-url', () => saveUrl($('#catalog-url', panel).value));
   on('clear-url', () => saveUrl(''));
   $('#catalog-url', panel)?.addEventListener('keydown', (e) => { if (e.key === 'Enter') saveUrl(e.target.value); });
+  // Rehacer el panel no mueve la lectura: se conserva el desplazamiento (antes volvía arriba con cada cambio).
+  const scrollTop = $('.panel__body', slot)?.scrollTop ?? 0;
   slot.replaceChildren(panel);
+  $('.panel__body', panel).scrollTop = scrollTop;
+}
+
+/**
+ * Progreso de la descarga del launcher: se actualiza la barra en su lugar, sin rehacer Ajustes
+ * (el panel entero 20 veces por segundo cortaba el desplazamiento y los clics).
+ */
+function updateLauncherProgress() {
+  const l = S.app.launcher ?? {};
+  const fill = $('.scene[data-scene="settings"] .lu .progress__fill');
+  const label = $('.scene[data-scene="settings"] .lu .lu__pct');
+  if (!fill || !label) return false;
+  const pct = l.total ? Math.round((l.received / l.total) * 100) : 0;
+  fill.style.transform = `scaleX(${pct / 100})`;
+  label.textContent = `Descargando · ${pct}%`;
+  return true;
 }
 
 // ===================================================================== ficha de detalle
@@ -1687,6 +1708,7 @@ async function init() {
     if (l.phase === 'ready' && before !== 'ready') toast('success', `ZUENA Plugins ${l.update.version} listo: reiniciá para actualizar`);
     if (l.phase === 'error' && before !== 'error') toast('error', `No se pudo descargar la actualización: ${l.message}`);
     renderDock();
+    if (before === 'download' && l.phase === 'download' && updateLauncherProgress()) return;
     if (S.section === 'settings') renderSettings();
   });
   // Hasta terminar la guía de inicio, Destacado está tapado: nada cuenta como visto.

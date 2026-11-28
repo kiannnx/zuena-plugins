@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updated": "2026-11-27",
+  "updated": "2026-11-28",
   "featured": "zuena-eq",
   "plugins": [
     {
@@ -454,7 +454,13 @@
           ]
         }
       ],
-      "downloads": {}
+      "downloads": {
+        "win32": {
+          "url": "bundled://zuena-link-0.1.0-win32.zip",
+          "sha256": "450764a7cf844b2bbfe2991326556bef923be8f60f1548db69f7efbad70291d9",
+          "size": 4549850
+        }
+      }
     }
   ]
 }

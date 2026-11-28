@@ -79,6 +79,17 @@ jobs:
           node build/pack-eq.js --all
           npm test
 
+      # EB-50: la actualización del launcher se prueba como la usa una persona: app empaquetada e instalada,
+      # abierta desde su carpeta, descarga con el panel desplazado, «Reiniciar y actualizar» y versión nueva abierta.
+      - name: Autoactualización del launcher (app empaquetada)
+        working-directory: Free-VST-Client
+        shell: pwsh
+        run: |
+          node build/package.js
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node e2e/self-update.js
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Artefactos (VST3)
         uses: actions/upload-artifact@v4
         with:
