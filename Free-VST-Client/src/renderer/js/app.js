@@ -31,6 +31,7 @@ const S = {
   wallIndex: 0,
   sheetId: null,
   catalogLoading: true,
+  newsKey: null, // novedad elegida en Destacado (`id@versión`)
 };
 
 // ===================================================================== modelo
@@ -96,6 +97,61 @@ function filteredPlugins() {
 }
 
 const updatesCount = () => S.catalog.plugins.filter((p) => status(p).kind === 'update').length;
+
+// ===================================================================== novedades (Destacado)
+
+const NEWS_KIND = { new: 'Nuevo plugin', update: 'Actualización', soon: 'Próximamente' };
+/** Novedades que existen en el catálogo cargado (el estado y el catálogo llegan por separado). */
+const newsItems = () => (S.app.news?.items ?? []).filter((i) => pluginById(i.id)?.version === i.version);
+const newsUnseen = () => newsItems().filter((i) => i.unseen).length;
+
+/**
+ * La novedad que muestra Destacado. Se respeta la que eligió el usuario mientras exista; si no, la
+ * elección editorial del catálogo si todavía no la vio, después la primera sin ver y, si no, la editorial.
+ */
+function selectedNews() {
+  const items = newsItems();
+  // Lista vacía momentánea (estado que llega antes que el catálogo): no se pierde la elección.
+  if (!items.length) return null;
+  let item = items.find((i) => i.key === S.newsKey);
+  // El mismo plugin con una versión nueva sigue elegido.
+  const keptId = S.newsKey?.slice(0, S.newsKey.lastIndexOf('@'));
+  if (!item && keptId) item = items.find((i) => i.id === keptId);
+  if (item) S.newsKey = item.key;
+  else {
+    const pick = items.find((i) => i.id === S.catalog.featured);
+    item = (pick?.unseen && pick) || items.find((i) => i.unseen) || pick || items[0] || null;
+    S.newsKey = item?.key ?? null;
+  }
+  return item;
+}
+
+/** El plugin de Destacado: el de la novedad elegida, o el destacado del catálogo si no hay novedades. */
+const featuredPlugin = () => pluginById(selectedNews()?.id ?? S.catalog.featured);
+
+function selectNews(key) {
+  if (!newsItems().some((i) => i.key === key) || key === S.newsKey) return;
+  S.newsKey = key;
+  renderFeatured();
+  renderHero(true);
+  markNewsShown();
+}
+
+/**
+ * Lo que el usuario tiene a la vista en Destacado cuenta como visto (con la ventana visible).
+ * Cada clave se pide una sola vez por sesión: si el proceso principal no la acepta (catálogo cambiado
+ * en el medio), no se reintenta en bucle con cada redibujo.
+ */
+const markingNews = new Set();
+function markNewsShown() {
+  // Con la guía de inicio encima, Destacado no se ve todavía.
+  if (S.section !== 'featured' || S.newsHold || document.hidden || document.documentElement.classList.contains('is-idle')
+    || document.body.classList.contains('onboarding-open')) return;
+  const item = selectedNews();
+  if (!item?.unseen || markingNews.has(item.key)) return;
+  markingNews.add(item.key);
+  hub.markNewsSeen([item.key]).then((st) => applyAppState(st)).catch(() => {});
+}
 
 // ===================================================================== acciones
 
@@ -226,6 +282,7 @@ function go(section) {
   renderScenesVisibility();
   renderHero(true);
   if (section === 'settings') renderSettings();
+  if (section === 'featured') markNewsShown();
 }
 
 // ===================================================================== dock
@@ -249,14 +306,19 @@ function renderDock() {
     const active = b.dataset.section === S.section;
     b.classList.toggle('is-active', active);
     b.setAttribute('aria-current', active ? 'page' : 'false');
-    const n = b.dataset.section === 'downloads' ? S.jobs.filter((j) => ACTIVE_PHASES.includes(j.phase)).length
-      : b.dataset.section === 'installed' ? updatesCount()
-        : b.dataset.section === 'settings' && ['available', 'ready', 'error'].includes(S.app.launcher?.phase) ? 1 : 0;
+    const sec = b.dataset.section;
+    const n = sec === 'featured' ? newsUnseen()
+      : sec === 'downloads' ? S.jobs.filter((j) => ACTIVE_PHASES.includes(j.phase)).length
+        : sec === 'installed' ? updatesCount()
+          : sec === 'settings' && ['available', 'ready', 'error'].includes(S.app.launcher?.phase) ? 1 : 0;
     let badge = $('.tile__count', b);
     if (n > 0) {
       if (!badge) { badge = frag('<span class="tile__count"></span>'); b.append(badge); }
       badge.textContent = n;
-      badge.title = b.dataset.section === 'downloads' ? `${n} en curso` : `${n} actualizaciones`;
+      badge.title = sec === 'featured' ? `${n} ${n === 1 ? 'novedad' : 'novedades'} sin ver`
+        : sec === 'downloads' ? `${n} en curso`
+          : sec === 'installed' ? `${n} ${n === 1 ? 'actualización' : 'actualizaciones'}`
+            : 'Hay una versión nueva del launcher';
     } else badge?.remove();
   }
 }
@@ -273,12 +335,22 @@ function heroModel() {
   const plugins = S.catalog.plugins;
   switch (S.section) {
     case 'featured': {
-      const p = pluginById(S.catalog.featured);
+      const p = featuredPlugin();
       if (!p) return { eyebrow: 'Destacado', title: S.catalogLoading ? 'Cargando…' : 'Sin plugins', sub: S.catalogLoading ? 'Leyendo el catálogo de plugins gratuitos.' : 'El catálogo está vacío.', actions: [] };
       const prim = primaryAction(p);
+      const item = selectedNews();
+      const actions = [...(prim ? [prim] : []), { label: 'Ver detalles', run: () => openSheet(p.id) }];
+      if (!item || item.id !== p.id) {
+        return { eyebrow: `Destacado · ${p.category}`, title: p.name, sub: p.tagline || p.description, chip: chipFor(p), actions };
+      }
+      // Qué cambia en esta versión (del changelog del catálogo) y qué significa para este usuario.
+      const head = item.kind === 'soon' ? 'Lo que va a traer' : item.kind === 'new' ? `Qué trae la v${item.version}` : `Qué cambia en la v${item.version}`;
+      const mine = item.mine?.state === 'update' ? ` · tenés la v${item.mine.from}` : '';
       return {
-        eyebrow: `Destacado · ${p.category}`, title: p.name, sub: p.tagline || p.description, chip: chipFor(p),
-        actions: [...(prim ? [prim] : []), { label: 'Ver detalles', run: () => openSheet(p.id) }],
+        eyebrow: [NEWS_KIND[item.kind], item.kind === 'soon' ? p.category : `v${item.version}`, item.when].filter(Boolean).join(' · '),
+        title: p.name, sub: p.tagline || p.description, chip: chipFor(p),
+        notes: item.changes.length ? { head: head + mine, items: item.changes } : null,
+        actions,
       };
     }
     case 'catalog': {
@@ -338,6 +410,7 @@ function heroEl() {
     <h1 class="hero__title">${esc(m.title)}</h1>
     <p class="hero__sub">${esc(m.sub)}</p>
     ${m.chip ? `<div class="hero__chip" style="margin-top:14px">${m.chip}</div>` : ''}
+    ${m.notes ? `<div class="hero__notes"><div class="hero__notes-head">${esc(m.notes.head)}</div><ul>${m.notes.items.map((t) => `<li title="${esc(t)}">${esc(t)}</li>`).join('')}</ul></div>` : ''}
     ${m.meta ? `<div class="hero__meta">${m.meta.map(([k, v]) => `<div><b>${v}</b>${esc(k)}</div>`).join('')}</div>` : ''}
     ${m.actions.length ? `<div class="hero__actions">${m.actions.map(pillHtml).join('')}</div>` : ''}
   </div>`);
@@ -398,13 +471,16 @@ function renderScenesVisibility() {
 // --- Destacado
 function renderFeatured() {
   const sc = $('.scene[data-scene="featured"]');
-  const p = pluginById(S.catalog.featured);
+  const p = featuredPlugin();
   const slot = $('.scene__content', sc);
   if (!p) {
     slot.replaceChildren();
+    delete slot.dataset.pid;
     return;
   }
+  slot.classList.add('featured');
   setAccent($('.scene__glow', sc), p.accent);
+  renderNewsRail(slot);
   if (slot.dataset.pid === p.id) return;
   slot.dataset.pid = p.id;
   const kind = visualKind(p);
@@ -426,8 +502,93 @@ function renderFeatured() {
   setAccent(el, p.accent);
   $('.device', el).addEventListener('click', () => openSheet(p.id));
   bindTilt(sc, el);
-  slot.replaceChildren(el);
+  let stage = $('.featured__stage', slot);
+  if (!stage) {
+    stage = frag('<div class="featured__stage"></div>');
+    slot.prepend(stage);
+  }
+  stage.replaceChildren(el);
   mountVisuals(el);
+}
+
+/**
+ * Riel de novedades debajo del dispositivo: cada una con su tipo, versión, fecha y si falta verla.
+ * Al elegir una, Destacado muestra ese plugin. Con una sola novedad no hace falta elegir: no se muestra.
+ */
+function renderNewsRail(slot) {
+  const items = newsItems();
+  let rail = $('.news', slot);
+  if (items.length < 2) {
+    rail?.resizeObserver?.disconnect();
+    rail?.remove();
+    return;
+  }
+  const sel = selectedNews();
+  const unseen = newsUnseen();
+  const sig = JSON.stringify([sel?.key, unseen, items.map((i) => [i.key, i.unseen, i.when, i.mine?.state])]);
+  if (rail?.dataset.sig === sig) return;
+  const focused = document.activeElement?.closest?.('.news__item')?.dataset.key;
+  const next = frag(html`<section class="news" aria-label="Novedades">
+    <div class="news__head"><span class="news__title">Novedades</span><span class="news__count">${unseen ? `${unseen} sin ver` : 'Todo visto'}</span></div>
+    <div class="news__list" role="list">${items.map((i) => {
+      const p = pluginById(i.id);
+      const label = i.mine?.state === 'update' ? 'Para actualizar' : NEWS_KIND[i.kind];
+      return `<div role="listitem"><button class="news__item${i.key === sel?.key ? ' is-selected' : ''}${i.unseen ? ' is-unseen' : ''}" data-key="${esc(i.key)}" aria-pressed="${i.key === sel?.key}"
+        aria-label="${esc(`${NEWS_KIND[i.kind]}: ${i.name} v${i.version}${i.when ? `, ${i.when}` : ''}${i.unseen ? ', sin ver' : ''}`)}">
+        <span class="news__icon">${pluginIcon[p?.icon ?? 'wave']()}</span>
+        <span class="news__text"><span class="news__kind news__kind--${i.mine?.state === 'update' ? 'mine' : i.kind}">${esc(label)}</span>
+          <span class="news__name">${esc(i.name)} <span class="news__ver">v${esc(i.version)}</span></span>
+          <span class="news__when">${esc(i.when || (i.kind === 'soon' ? 'En preparación' : 'Versión actual'))}</span></span>
+        ${i.unseen ? '<span class="news__dot" aria-hidden="true"></span>' : ''}
+      </button></div>`;
+    }).join('')}</div>
+  </section>`);
+  next.dataset.sig = sig;
+  const list = $('.news__list', next);
+  for (const b of $$('.news__item', next)) {
+    const accent = pluginById(b.dataset.key.slice(0, b.dataset.key.lastIndexOf('@')))?.accent;
+    if (accent) setAccent(b, accent);
+    b.addEventListener('click', () => selectNews(b.dataset.key));
+  }
+  // Flechas dentro del riel: pasan de una novedad a otra (sin cambiar de sección).
+  list.addEventListener('keydown', (e) => {
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+    e.preventDefault();
+    e.stopPropagation();
+    const keys = items.map((i) => i.key);
+    const at = keys.indexOf(document.activeElement?.dataset?.key ?? sel?.key);
+    const key = keys[Math.min(keys.length - 1, Math.max(0, at + (e.key === 'ArrowRight' ? 1 : -1)))];
+    selectNews(key);
+    $(`.news__item[data-key="${CSS.escape(key)}"]`)?.focus({ preventScroll: true });
+  });
+  // Rueda vertical del mouse → desplazamiento horizontal del riel; los bordes avisan si hay más.
+  const edges = () => {
+    list.classList.toggle('has-left', list.scrollLeft > 2);
+    list.classList.toggle('has-right', list.scrollLeft + list.clientWidth < list.scrollWidth - 2);
+  };
+  list.addEventListener('scroll', edges, { passive: true });
+  list.addEventListener('wheel', (e) => {
+    if (Math.abs(e.deltaY) <= Math.abs(e.deltaX) || list.scrollWidth <= list.clientWidth) return;
+    e.preventDefault();
+    list.scrollLeft += e.deltaY;
+  }, { passive: false });
+  // Al cambiar el tamaño de la ventana cambia si hay más a los lados.
+  next.resizeObserver = new ResizeObserver(edges);
+  next.resizeObserver.observe(list);
+  const prevScroll = rail ? $('.news__list', rail).scrollLeft : 0;
+  rail?.resizeObserver?.disconnect();
+  if (rail) rail.replaceWith(next); else slot.append(next);
+  list.scrollLeft = prevScroll;
+  if (focused) $(`.news__item[data-key="${CSS.escape(focused)}"]`, next)?.focus({ preventScroll: true });
+  // La elegida queda a la vista dentro del riel (solo se desplaza el riel, nunca la escena).
+  const chosen = $('.news__item.is-selected', next)?.parentElement;
+  if (chosen) {
+    const l = chosen.offsetLeft;
+    const r = l + chosen.offsetWidth;
+    if (l < list.scrollLeft) list.scrollLeft = l;
+    else if (r > list.scrollLeft + list.clientWidth) list.scrollLeft = r - list.clientWidth;
+  }
+  edges();
 }
 
 /** Inclinación suave del dispositivo siguiendo el mouse (solo transform; nada con movimiento reducido). */
@@ -1333,6 +1494,7 @@ function renderData() {
   renderSettings();
   renderHero(false);
   refreshSheet();
+  markNewsShown();
 }
 
 // ===================================================================== sistema (reloj, red, ventana)
@@ -1446,6 +1608,7 @@ function setIdle(idle) {
   const root = document.documentElement;
   if (root.classList.contains('is-idle') === idle) return;
   root.classList.toggle('is-idle', idle);
+  if (!idle) markNewsShown();
   const v = $('#sheet-body .stage__video');
   if (!v) return;
   if (idle) {
@@ -1526,12 +1689,14 @@ async function init() {
     renderDock();
     if (S.section === 'settings') renderSettings();
   });
+  // Hasta terminar la guía de inicio, Destacado está tapado: nada cuenta como visto.
+  S.newsHold = !st.onboarded && !st.demo;
   await reloadCatalog(false);
   renderHero(true);
-  if (!st.onboarded && !st.demo) {
+  if (S.newsHold) {
     startOnboarding({
       hub, state: S.app, toast, onTheme: (x) => applyAppState(x),
-      onDone: async (next) => { applyAppState(next); await reloadCatalog(false); },
+      onDone: async (next) => { S.newsHold = false; applyAppState(next); await reloadCatalog(false); },
     });
   }
 }

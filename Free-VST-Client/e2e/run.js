@@ -84,6 +84,63 @@ async function step(name, fn) {
       await win.locator('#sheet').waitFor({ state: 'hidden' });
     });
 
+    await step('Destacado: novedades con tipo, fecha, cambios, vistas y teclado', async () => {
+      const rail = win.locator('.scene.is-active .news');
+      const items = rail.locator('.news__item');
+      const badge = () => win.locator('.tile[data-section="featured"] .tile__count').textContent().catch(() => null);
+      const title = (t) => win.locator('.hero__inner:not(.is-leaving) .hero__title', { hasText: t }).waitFor();
+      const eyebrow = () => win.locator('.hero__inner:not(.is-leaving) .hero__eyebrow').textContent();
+      await items.first().waitFor();
+      // Orden: más reciente primero; sin fecha al final (el próximo lanzamiento, último).
+      assert.deepEqual(await items.evaluateAll((els) => els.map((e) => e.dataset.key)),
+        ['demo-air-riser@1.0.0', 'demo-tape-stop@1.0.0', 'demo-dub-echo@1.0.0', 'demo-corrupto@1.0.0', 'voxtransit@0.1.0']);
+      assert.deepEqual(await rail.locator('.news__kind').allTextContents(), ['Nuevo plugin', 'Actualización', 'Nuevo plugin', 'Nuevo plugin', 'Próximamente']);
+      assert.deepEqual((await rail.locator('.news__when').allTextContents()).slice(0, 3), ['hace 2 días', 'hace 5 días', 'hace 3 semanas']);
+      // VoxTransit (la elección del catálogo) se está viendo: deja de contar. Quedan 4 sin ver.
+      await rail.locator('.news__item.is-selected[data-key="voxtransit@0.1.0"]:not(.is-unseen)').waitFor();
+      await win.waitForFunction(() => document.querySelector('.tile[data-section="featured"] .tile__count')?.textContent === '4');
+      assert.equal(await rail.locator('.news__count').textContent(), '4 sin ver');
+      assert.equal(await rail.locator('.news__dot').count(), 4);
+      assert.match(await eyebrow(), /^Próximamente · Transiciones vocales$/);
+      // Elegir una actualización: el panel muestra el plugin, la versión, cuándo salió y qué cambia.
+      await items.nth(1).click();
+      await title('Demo Tape Stop');
+      assert.equal(await eyebrow(), 'Actualización · v1.0.0 · hace 5 días');
+      assert.equal(await win.locator('.hero__inner:not(.is-leaving) .hero__notes-head').textContent(), 'Qué cambia en la v1.0.0');
+      assert.deepEqual(await win.locator('.hero__inner:not(.is-leaving) .hero__notes li').allTextContents(), ['Frenada más suave al final.', 'Corrige un clic al soltar el botón.']);
+      await win.locator('.hero__inner:not(.is-leaving) .pill--primary', { hasText: 'Instalar gratis' }).waitFor();
+      await win.waitForFunction(() => document.querySelector('.tile[data-section="featured"] .tile__count')?.textContent === '3');
+      await win.locator('.scene.is-active .device__name', { hasText: 'Demo Tape Stop' }).waitFor();
+      // Flechas dentro del riel: pasan de novedad, no de sección.
+      await win.keyboard.press('ArrowRight');
+      await title('Demo Dub Echo');
+      assert.equal(await eyebrow(), 'Nuevo plugin · v1.0.0 · hace 3 semanas');
+      assert.equal(await win.locator('.tile.is-active').getAttribute('data-section'), 'featured');
+      assert.equal(await win.evaluate(() => document.activeElement?.dataset.key), 'demo-dub-echo@1.0.0');
+      await win.waitForFunction(() => document.querySelector('.tile[data-section="featured"] .tile__count')?.textContent === '2');
+      // Sin barra: la rueda del mouse desplaza el riel y los bordes avisan que hay más.
+      const list = rail.locator('.news__list');
+      await list.evaluate((l) => { l.scrollLeft = 0; l.dispatchEvent(new Event('scroll')); });
+      const edgeState = await list.evaluate((l) => `${l.className} ${l.scrollLeft} ${l.clientWidth} ${l.scrollWidth}`);
+      assert.match(edgeState, /has-right/, edgeState);
+      assert.doesNotMatch(edgeState, /has-left/, edgeState);
+      await list.hover();
+      await win.mouse.wheel(0, 600);
+      await win.waitForFunction(() => document.querySelector('.scene.is-active .news__list').scrollLeft > 0);
+      await win.waitForFunction(() => document.querySelector('.scene.is-active .news__list').classList.contains('has-left'));
+      await shot('01b-destacado-novedades');
+      // Lo visto queda guardado: al salir y volver, la elección y los vistos se mantienen.
+      await tile('catalog').click();
+      await tile('featured').click();
+      await title('Demo Dub Echo');
+      assert.equal(await badge(), '2');
+      const saved = JSON.parse(await fs.readFile(path.join(userData, 'settings-demo.json'), 'utf8'));
+      assert.deepEqual(saved.newsSeen, { voxtransit: '0.1.0', 'demo-tape-stop': '1.0.0', 'demo-dub-echo': '1.0.0' });
+      // Se vuelve a la elección del catálogo para los pasos siguientes.
+      await rail.locator('.news__item[data-key="voxtransit@0.1.0"]').click();
+      await title('VoxTransit');
+    });
+
     await step('Catálogo: muro, filtros y navegación', async () => {
       await tile('catalog').click();
       await win.locator('.hero__inner:not(.is-leaving) .hero__title', { hasText: 'Todo gratis' }).waitFor();

@@ -26,7 +26,14 @@ const path = require('node:path');
       dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [picked] });
     }, testVstDir);
 
+    // Destacado abre en la primera novedad que el usuario no vio (depende de lo que ya tenga instalado):
+    // ZUENA EQ se elige desde el riel de novedades, que trae el catálogo integrado con fecha y versión.
+    const eqNews = win.locator('.scene.is-active .news__item[data-key^="zuena-eq@"]');
+    await eqNews.waitFor({ timeout: 15000 });
+    await eqNews.click();
     await win.locator('.hero__inner:not(.is-leaving) .hero__title', { hasText: 'ZUENA EQ' }).waitFor({ timeout: 15000 });
+    assert.match(await win.locator('.hero__inner:not(.is-leaving) .hero__eyebrow').textContent(), /^Actualización · v\d+\.\d+\.\d+ · /);
+    assert.ok(await win.locator('.hero__inner:not(.is-leaving) .hero__notes li').count() >= 1, 'qué cambia en la versión');
     // Cualquier acción: si el usuario ya tiene ZUENA EQ en su carpeta VST3 real, la principal es "Mostrar en carpeta".
     await win.locator('.hero__inner:not(.is-leaving) .pill').first().waitFor();
     assert.equal(await win.locator('#demo-badge').isVisible(), false);

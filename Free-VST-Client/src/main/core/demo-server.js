@@ -38,12 +38,25 @@ const DEMO_DETAIL = {
   changelog: [{ version: '1.0.0', items: ['Primera versión del paquete de prueba.'] }],
 };
 
+/** Fecha local de hace `days` días, como la escribe el catálogo (AAAA-MM-DD). */
+function daysAgo(days) {
+  const d = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
 function buildDemo(base) {
   const files = new Map();
+  // Historial con fechas relativas a hoy: Destacado muestra un plugin nuevo, una actualización y uno próximo.
   const defs = [
-    { id: 'demo-air-riser', name: 'Demo Air Riser', icon: 'spark', accent: ['#5ff0ff', '#b9a8ff'], mb: 6, tagline: 'Paquete de prueba · subida de aire', tags: ['Prueba', 'Entrada'] },
-    { id: 'demo-tape-stop', name: 'Demo Tape Stop', icon: 'knob', accent: ['#ffd28a', '#ffb3e1'], mb: 4, tagline: 'Paquete de prueba · frenada de cinta', tags: ['Prueba', 'Salida'] },
-    { id: 'demo-dub-echo', name: 'Demo Dub Echo', icon: 'echo', accent: ['#b9a8ff', '#ffb3e1'], mb: 8, tagline: 'Paquete de prueba · eco dub', tags: ['Prueba', 'Salida'] },
+    { id: 'demo-air-riser', name: 'Demo Air Riser', icon: 'spark', accent: ['#5ff0ff', '#b9a8ff'], mb: 6, tagline: 'Paquete de prueba · subida de aire', tags: ['Prueba', 'Entrada'],
+      changelog: [{ version: '1.0.0', date: daysAgo(2), items: ['Primera versión del paquete de prueba.', 'Ficha completa con destacados y especificaciones.'] }] },
+    { id: 'demo-tape-stop', name: 'Demo Tape Stop', icon: 'knob', accent: ['#ffd28a', '#ffb3e1'], mb: 4, tagline: 'Paquete de prueba · frenada de cinta', tags: ['Prueba', 'Salida'],
+      changelog: [
+        { version: '1.0.0', date: daysAgo(5), items: ['Frenada más suave al final.', 'Corrige un clic al soltar el botón.'] },
+        { version: '0.9.0', date: daysAgo(40), items: ['Primera versión.'] },
+      ] },
+    { id: 'demo-dub-echo', name: 'Demo Dub Echo', icon: 'echo', accent: ['#b9a8ff', '#ffb3e1'], mb: 8, tagline: 'Paquete de prueba · eco dub', tags: ['Prueba', 'Salida'],
+      changelog: [{ version: '1.0.0', date: daysAgo(20), items: ['Primera versión del eco dub de prueba.'] }] },
   ];
   const plugins = [{
     id: 'voxtransit', name: 'VoxTransit', status: 'coming-soon', version: '0.1.0', icon: 'mic',
@@ -51,6 +64,7 @@ function buildDemo(base) {
     tagline: 'Transiciones vocales sincronizadas al BPM',
     description: 'Capturá una voz desde tu pista y convertila en entradas y salidas: risers, reverse swells, tape stops y dub throws. Arrastrá el resultado directo a tu DAW.',
     tags: ['Voz', 'Transiciones', 'Drag & Drop'],
+    changelog: [{ version: '0.1.0', items: ['Captura de la voz desde la pista.', 'Risers, reverse swells, tape stops y dub throws al BPM.'] }],
   }];
   defs.forEach((d, i) => {
     const zip = demoPackage(d.name, '1.0.0', d.mb);
@@ -61,6 +75,7 @@ function buildDemo(base) {
       description: 'Paquete de PRUEBA servido localmente por el modo demo. Sirve para comprobar el flujo completo: descarga con progreso, verificación SHA-256, instalación, apertura de carpeta y desinstalación. No contiene un plugin de audio.',
       downloads: { win32: { url: `${base}/pkg/${d.id}.zip`, sha256: sha(zip), size: zip.length }, darwin: { url: `${base}/pkg/${d.id}.zip`, sha256: sha(zip), size: zip.length } },
       ...(i === 0 ? DEMO_DETAIL : {}),
+      changelog: d.changelog,
     });
   });
   const broken = demoPackage('Demo Corrupto', '1.0.0', 1);

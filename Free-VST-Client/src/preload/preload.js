@@ -23,6 +23,7 @@ contextBridge.exposeInMainWorld('hub', {
   setCatalogUrl: (url) => invoke('settings:setCatalogUrl', url),
   setTheme: (theme) => invoke('settings:setTheme', theme),
   toggleWatch: (id) => invoke('watch:toggle', id),
+  markNewsSeen: (keys) => invoke('news:seen', keys),
   completeOnboarding: (opts) => invoke('onboarding:complete', opts),
   resetOnboarding: () => invoke('onboarding:reset'),
   setOnline: (on) => invoke('settings:setOnline', on),

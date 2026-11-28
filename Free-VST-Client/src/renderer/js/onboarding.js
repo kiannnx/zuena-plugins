@@ -88,7 +88,7 @@ export function startOnboarding({ hub, state, toast, onDone, onTheme }) {
       id: 'done', glyph: glyph.done, eyebrow: 'Todo listo',
       title: 'Ya podés *explorar*.',
       body: () => `<ul class="ob-tips">
-          <li><b>Destacado</b><span>El plugin del momento, con su ficha y su vídeo.</span></li>
+          <li><b>Destacado</b><span>Las novedades: plugins nuevos, actualizaciones y lo que viene.</span></li>
           <li><b>Catálogo</b><span>Arrastrá las tarjetas, usá la rueda o las flechas ← →.</span></li>
           <li><b>Ajustes</b><span>Conexión, avisos, carpeta y actualizaciones.</span></li></ul>`,
       primary: 'Explorar',

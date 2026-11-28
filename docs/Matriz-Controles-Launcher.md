@@ -3,7 +3,7 @@ titulo: Matriz de Controles — ZUENA Plugins
 tags: [frontend, launcher, auditoria, eb-01, eb-02]
 estado: verificado
 version: 0.1.0
-actualizado: 2026-11-26
+actualizado: 2026-11-28
 ---
 
 # Matriz de Controles — ZUENA Plugins
@@ -29,7 +29,7 @@ actualizado: 2026-11-26
 
 | Tile | Sección | Badge |
 |---|---|---|
-| Destacado | Plugin destacado del catálogo + dispositivo 3D | — |
+| Destacado | Novedades: plugin elegido + dispositivo 3D + riel de novedades | nº de novedades sin ver |
 | Catálogo | Muro curvo de tarjetas | — |
 | Instalados | Lista con acciones | nº de actualizaciones |
 | Descargas | Cola con progreso | nº de descargas en curso |
@@ -41,6 +41,8 @@ actualizado: 2026-11-26
 |---|---|---|---|
 | Destacado | `Instalar gratis` / `Actualizar a vX` / `Reinstalar` / `Mostrar en carpeta` / `Avisarme cuando salga` ↔ `Te avisaremos ✓` | Según estado del plugin | E2E `Destacado: Avisarme ↔ Te avisaremos` |
 | Destacado | `Ver detalles` y clic en el dispositivo 3D | Abre la ficha | E2E `Destacado: Ver detalles…` |
+| Destacado · Novedades | Tarjetas del riel (clic) · ← → con el foco en el riel · rueda del mouse | Muestra ese plugin: tipo (Nuevo plugin · Actualización · Próximamente), versión, fecha relativa, «Qué cambia» (hasta 3 cambios del changelog) y, si tenés una versión anterior, «tenés la vX». Las flechas pasan de novedad sin cambiar de sección; la rueda desplaza el riel | E2E demo `Destacado: novedades…` · E2E normal (elige ZUENA EQ desde el riel) |
+| Destacado · Vistas | Punto en cada novedad sin ver · «N sin ver» / «Todo visto» · badge del tile | Lo que se muestra con la ventana visible (y sin la guía de inicio encima) queda visto y se guarda en `settings.json` (`newsSeen`); vuelve a contar con la versión siguiente. Lo ya instalado en esa versión no cuenta | `test/news.test.js` · E2E demo (badge 4 → 3 → 2, guardado) |
 | Catálogo | Filtros `Todos` `Disponibles` `Instalados` `Próximamente` | Filtran el muro | E2E `Catálogo: muro, filtros…` |
 | Catálogo | `‹` `›`, rueda, arrastre, `,` `.` | Giran el muro | E2E (botones) |
 | Catálogo | Tarjeta lateral / central | Centra / abre ficha | E2E instalación |
@@ -80,6 +82,8 @@ actualizado: 2026-11-26
 | Instalados · Novedades (0.2.4) | Desplegable «Novedades de vX» en la fila con actualización | Muestra el changelog de esa versión desde el catálogo | E2E `update.js` |
 | Apertura (0.2.4) | Animación de marca al abrir (sin controles) | Punto y Z, nombre y luz iridiscente; solo transform/opacity, no bloquea clics, se quita sola; con movimiento reducido, fundido corto | E2E `update.js` (se quita del DOM) |
 | Windows · Aplicaciones instaladas (0.2.4) | Entrada «ZUENA Plugins» con botón Desinstalar | `--uninstall`: confirma, quita accesos y entrada y borra la carpeta al cerrar; no borra los plugins VST3. La escriben el instalador y el launcher al arrancar | E2E `install-self.js` · `test:setup` · `core.test.js` |
+| Novedades (`core/news.js`, 0.2.5) | Destacado (riel, panel, badge) | Arma la lista con el catálogo: fecha y cambios de la versión actual, tipo, relación con lo instalado; recientes (180 días), próximos, sin fecha y actualizaciones pendientes; al menos 3, como mucho 6. Lo visto no cambia la lista (nada desaparece mientras se mira) | `test/news.test.js` (7 tests) |
+| Plugins nuevos en el catálogo (0.2.5) | Notificación «Nuevo plugin: X. Miralo en Destacado.» / «Próximamente: X…» / «X ya está disponible» | Compara con los plugins de la revisión anterior (`knownPlugins`); la primera vez solo guarda el punto de partida; más de 3 de golpe, un solo aviso | `test/news.test.js` (`catálogo: avisos…`) |
 | Modo demo | Badge `MODO DEMO` + nota en Ajustes | ✅ |
 
 > [!check] Resultado de auditoría

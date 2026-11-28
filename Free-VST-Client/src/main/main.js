@@ -19,6 +19,7 @@ const dist = require('./core/distribution');
 const launcherUpdate = require('./core/launcher-update');
 const uninstallCore = require('./core/uninstall');
 const stats = require('./core/stats');
+const news = require('./core/news');
 
 const DEMO = process.argv.includes('--demo') || process.env.FREEVST_DEMO === '1';
 const ROOT = path.join(__dirname, '..', '..');
@@ -117,6 +118,7 @@ const publicJob = (j) => ({
 const broadcastJobs = () => send('jobs:update', [...jobs.values()].map(publicJob));
 
 async function fullState() {
+  const installed = await computeInstalled();
   return {
     demo: DEMO,
     platform: process.platform,
@@ -140,7 +142,9 @@ async function fullState() {
     theme: settings.get('theme') || 'light',
     watch: settings.get('watch'),
     notifications: settings.get('notifications'),
-    installed: await computeInstalled(),
+    installed,
+    // Destacado: plugins nuevos, actualizaciones y próximos lanzamientos, con lo que el usuario ya vio.
+    news: news.buildNews({ catalog, installed, seen: settings.get('newsSeen') ?? {}, platform: process.platform }),
     jobs: [...jobs.values()].map(publicJob),
   };
 }
@@ -169,8 +173,29 @@ async function refreshCatalog() {
     for (const id of ready) notify('success', `${catalog.plugins.find((p) => p.id === id).name} ya está disponible para descargar.`, { desktop: true });
     await settings.save();
   }
+  await notifyCatalogChanges(ready);
   await notifyUpdates();
   return { catalog, ...catalogMeta, state: await fullState() };
+}
+
+/**
+ * Plugins nuevos en el catálogo (o que pasaron de «Próximamente» a disponibles) desde la última revisión.
+ * El catálogo integrado viaja con el launcher: solo sirve de punto de partida la primera vez (así, al
+ * conectarse, se avisa lo que el catálogo en línea trae de más). Los que el usuario pidió que le avisen
+ * ya se notificaron (`alreadyNotified`).
+ */
+async function notifyCatalogChanges(alreadyNotified = []) {
+  const known = settings.get('knownPlugins');
+  if (catalogMeta.source === 'bundled') {
+    if (!known) await settings.set('knownPlugins', news.catalogChanges(null, catalog).known);
+    return;
+  }
+  const res = news.catalogChanges(known, catalog);
+  for (const text of res.messages) notify('success', text, { desktop: true });
+  for (const p of res.released) {
+    if (!alreadyNotified.includes(p.id) && p.downloads[process.platform]) notify('success', `${p.name} ya está disponible para descargar.`, { desktop: true });
+  }
+  await settings.set('knownPlugins', res.known);
 }
 
 /** Avisa una sola vez por versión cuando el catálogo trae una versión mayor que la instalada. */
@@ -434,6 +459,11 @@ function registerIpc() {
     await settings.save();
     return list;
   });
+  handle('news:seen', async (keys) => {
+    const res = news.markSeen(settings.get('newsSeen') ?? {}, catalog, keys);
+    if (res.changed) await settings.set('newsSeen', res.seen);
+    return fullState();
+  });
   handle('notif:markRead', async () => {
     settings.get('notifications').forEach((n) => { n.read = true; });
     await settings.save();
@@ -565,6 +595,8 @@ app.whenReady().then(async () => {
   Menu.setApplicationMenu(null);
   settings = new JsonStore(userFile('settings.json'), {
     installDir: null, catalogUrl: '', theme: 'light', watch: [], notifications: [], updateNotified: {},
+    // Destacado: versión de cada plugin que el usuario ya vio; plugins del catálogo en la última revisión.
+    newsSeen: {}, knownPlugins: null,
     // Guía de inicio: la conexión a internet y los avisos se piden ahí; hasta entonces todo es local.
     onboarded: process.env.FREEVST_ONBOARDED === '1', online: false, desktopNotify: true, lastCheck: 0, launcherNotified: '',
     // Estadísticas anónimas: apagadas hasta que el usuario las active (guía de inicio o Ajustes).
