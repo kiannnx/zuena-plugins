@@ -4,7 +4,6 @@ const { app, BrowserWindow, ipcMain, shell, dialog, Menu, nativeTheme, Notificat
 const path = require('node:path');
 const os = require('node:os');
 const fsp = require('node:fs/promises');
-const { pathToFileURL } = require('node:url');
 
 const { loadCatalog, isAllowedUrl, isLoopbackUrl, resolveBundledUrls, compareVersions } = require('./core/catalog');
 const { download } = require('./core/downloader');
@@ -20,11 +19,11 @@ const launcherUpdate = require('./core/launcher-update');
 const uninstallCore = require('./core/uninstall');
 const stats = require('./core/stats');
 const news = require('./core/news');
+const { isTrustedSender } = require('./core/ipc-guard');
 
 const DEMO = process.argv.includes('--demo') || process.env.FREEVST_DEMO === '1';
 const ROOT = path.join(__dirname, '..', '..');
 const RENDERER_INDEX = path.join(ROOT, 'src', 'renderer', 'index.html');
-const RENDERER_URL_PREFIX = pathToFileURL(path.join(ROOT, 'src', 'renderer')).href;
 const MAX_NOTIFICATIONS = 50;
 const CHECK_EVERY_MS = 6 * 60 * 60 * 1000; // revisión periódica con la app abierta
 const CHECK_ON_FOCUS_MS = 30 * 60 * 1000; // al volver a la ventana, si pasó más de media hora
@@ -430,7 +429,7 @@ async function uninstall(pluginId) {
 // ---------- IPC ----------
 function handle(channel, fn) {
   ipcMain.handle(channel, async (event, ...args) => {
-    if (!event.senderFrame?.url.startsWith(RENDERER_URL_PREFIX)) throw new Error('Origen IPC no permitido');
+    if (!isTrustedSender(event, win)) throw new Error('Origen IPC no permitido');
     return fn(...args);
   });
 }

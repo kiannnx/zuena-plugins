@@ -503,6 +503,25 @@ test('launcher: descarga verificada y prepara la versión nueva junto a la insta
   }
 });
 
+test('EB-52: el IPC acepta la interfaz del launcher aunque la ruta use nombres cortos, y nada más', () => {
+  const { isTrustedSender } = require('../src/main/core/ipc-guard');
+  const mainFrame = { processId: 4, routingId: 1 };
+  const webContents = { mainFrame };
+  const win = { webContents, isDestroyed: () => false };
+  const from = (url, frame = { ...mainFrame }, sender = webContents) => ({ sender, senderFrame: { ...frame, url } });
+  // La misma interfaz cargada desde una ruta corta (8.3) o con otras mayúsculas: es el launcher.
+  assert.equal(isTrustedSender(from('file:///C:/Users/runneradmin/AppData/Local/Temp/x/resources/app.asar/src/renderer/index.html'), win), true);
+  assert.equal(isTrustedSender(from('file:///c:/USERS/RUNNER~1/APPDATA/x/src/renderer/index.html'), win), true);
+  // Cualquier otro origen se rechaza.
+  assert.equal(isTrustedSender(from('https://example.com/'), win), false, 'página web');
+  assert.equal(isTrustedSender(from('file:///x/index.html', { processId: 4, routingId: 9 }), win), false, 'subframe');
+  assert.equal(isTrustedSender(from('file:///x/index.html', mainFrame, { mainFrame }), win), false, 'otro webContents');
+  assert.equal(isTrustedSender({ sender: webContents, senderFrame: null }, win), false, 'sin marco');
+  assert.equal(isTrustedSender(from('no es una url'), win), false, 'URL inválida');
+  assert.equal(isTrustedSender(from('file:///x/index.html'), null), false, 'sin ventana');
+  assert.equal(isTrustedSender(from('file:///x/index.html'), { ...win, isDestroyed: () => true }), false, 'ventana cerrada');
+});
+
 test('publicar desde el CI: solo se acepta la versión, el commit y los archivos exactos que se probaron', async () => {
   const { checkRelease, INFO } = require('../build/release-launcher');
   const dir = await tmp();
