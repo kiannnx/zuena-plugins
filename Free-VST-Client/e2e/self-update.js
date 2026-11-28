@@ -64,6 +64,7 @@ function serve(files) {
   const userData = path.join(base, 'perfil');
   let server = null;
   let app = null;
+  let win = null;
   try {
     // 1. Instalación actual (la versión del repositorio) y versión nueva (la misma app declarando 9.9.9).
     await fs.cp(path.dirname(exe), installed, { recursive: true });
@@ -96,7 +97,7 @@ function serve(files) {
     // 2. Abierta desde su propia carpeta, como el acceso directo («Iniciar en»).
     const env = { ...process.env, ...fake, ...regEnv, FREEVST_USER_DATA: userData, FREEVST_LAUNCHER_MANIFEST_URL: `${server.base}/launcher.json` };
     app = await electron.launch({ executablePath: path.join(installed, 'ZUENA Plugins.exe'), cwd: installed, args: [], env });
-    const win = await app.firstWindow();
+    win = await app.firstWindow();
     await win.locator('.tile').first().waitFor({ timeout: 20000 });
     await app.evaluate(({ BrowserWindow }) => { const w = BrowserWindow.getAllWindows()[0]; w.unmaximize(); w.setContentSize(1100, 700); });
     await win.locator('.tile[data-section="settings"]').click();
@@ -171,6 +172,22 @@ function serve(files) {
     assert.deepEqual(left, [], 'sin carpetas sobrantes');
     ok(`actualizada a la v${NEW}: se reemplazó, se abrió sola y avisó`);
     console.log('\nE2E autoactualización OK');
+  } catch (e) {
+    // Diagnóstico: captura (artefacto e2e-capturas del CI) y el estado real de la app en el momento de la falla.
+    if (win) {
+      await fs.mkdir(path.join(__dirname, 'shots'), { recursive: true }).catch(() => {});
+      await win.screenshot({ path: path.join(__dirname, 'shots', 'zz-self-update-fallo.png') }).catch(() => {});
+      const st = await win.evaluate(() => window.hub.getState()).catch((er) => ({ error: er.message }));
+      const brief = st.error ? st : {
+        appVersion: st.appVersion, onboarded: st.onboarded, online: st.online, demo: st.demo, catalogUrl: st.catalogUrl,
+        catalogSource: st.catalogSource, launcher: st.launcher, lastCheck: st.lastCheck,
+        notifications: (st.notifications ?? []).slice(0, 5).map((n) => n.text),
+      };
+      console.error(`Estado de la app al fallar: ${JSON.stringify(brief, null, 2)}`);
+      const saved = await fs.readFile(path.join(userData, 'settings.json'), 'utf8').catch((er) => `(no se pudo leer: ${er.message})`);
+      console.error(`settings.json: ${saved.slice(0, 1500)}`);
+    }
+    throw e;
   } finally {
     if (app) await app.close().catch(() => {});
     server?.close();

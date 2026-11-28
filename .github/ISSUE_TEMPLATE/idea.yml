@@ -1,0 +1,29 @@
+name: Proponer una idea
+description: Una función, un plugin nuevo o una mejora.
+title: "[Idea] "
+labels: [idea]
+body:
+  - type: dropdown
+    id: producto
+    attributes:
+      label: Producto
+      options:
+        - Launcher ZUENA Plugins
+        - ZUENA EQ
+        - ZUENA Luma
+        - ZUENA Link
+        - Un plugin nuevo
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: Qué te gustaría
+      description: Contá qué querés lograr en tu sesión, no solo el control que imaginás.
+    validations:
+      required: true
+  - type: textarea
+    id: referencias
+    attributes:
+      label: Referencias
+      description: Otro plugin que lo haga bien, una captura o un ejemplo de audio.

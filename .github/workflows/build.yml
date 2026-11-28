@@ -1,32 +1,113 @@
-# Compila y prueba ZUENA Plugins en Windows en cada cambio. Los VST3 quedan como artefactos:
-# es la base para firmar binarios con un servicio de firma para código abierto (SignPath Foundation).
+# CI de ZUENA Plugins (Windows). Tres trabajos:
+#   Plan          calcula la huella del código nativo (plugins, JUCE, Catch2, CMake y este archivo). Si ya hay
+#                 binarios probados con esa misma huella (artefacto vigente), no se vuelve a compilar C++.
+#   Plugins (C++) compila con caché (sccache), corre las pruebas del motor y las auditorías de interfaz y VST3,
+#                 y guarda los VST3 con la huella en el nombre. Solo si cambió el código nativo.
+#   Launcher      arma los paquetes con esos VST3, corre las pruebas unitarias y TODAS las E2E (demo, normal,
+#                 actualización de plugins, guía de inicio, estadísticas), empaqueta el launcher, prueba su
+#                 autoactualización real (EB-50) y el instalador, y guarda la versión candidata que publica
+#                 `node tools/publish.mjs --from-ci <corrida>`.
+# Cada noche se recompila todo, las pruebas nativas corren en orden aleatorio y las E2E se repiten 3 veces
+# para detectar fallas intermitentes (EB-51). Las acciones van fijadas por commit.
 name: build
 
 on:
   push:
-    branches: [main]
+    branches: ['**']
   pull_request:
   workflow_dispatch:
+    inputs:
+      rebuild:
+        description: Recompilar C++ aunque haya binarios probados con la misma huella
+        type: boolean
+        default: false
+  schedule:
+    - cron: '0 6 * * *' # 03:00 en Argentina
+
+# Un cambio nuevo en la misma rama cancela la corrida anterior (la nocturna nunca se cancela).
+concurrency:
+  group: build-${{ github.ref }}-${{ github.event_name == 'schedule' && 'nightly' || 'push' }}
+  cancel-in-progress: ${{ github.event_name != 'schedule' }}
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
-  windows:
+  plan:
+    name: Plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      key: ${{ steps.key.outputs.key }}
+      build: ${{ steps.reuse.outputs.build }}
+      vst3_run: ${{ steps.reuse.outputs.run }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Huella del código nativo
+        id: key
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Árboles y archivos de git (no el contenido en disco) + los commits de los submódulos.
+          src="$(git rev-parse HEAD:plugins HEAD:CMakeLists.txt HEAD:.github/workflows/build.yml; git ls-tree HEAD third_party)"
+          key="$(printf '%s' "$src" | sha256sum | cut -c1-16)"
+          echo "key=$key" >> "$GITHUB_OUTPUT"
+          echo "Huella del código nativo: \`$key\`" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: ¿Hay binarios probados con esta huella?
+        id: reuse
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KEY: ${{ steps.key.outputs.key }}
+          FORCE: ${{ github.event_name == 'schedule' || inputs.rebuild == true }}
+        run: |
+          set -euo pipefail
+          run=""
+          if [ "$FORCE" != "true" ]; then
+            run="$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=zuena-vst3-$KEY&per_page=20" \
+              --jq '[.artifacts[] | select(.expired == false)][0].workflow_run.id // empty')"
+          fi
+          if [ -n "$run" ]; then
+            echo "build=false" >> "$GITHUB_OUTPUT"
+            echo "C++ sin cambios: se usan los VST3 ya probados en la corrida $run." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "build=true" >> "$GITHUB_OUTPUT"
+            echo "Se compila C++ (código nativo nuevo, recompilación pedida o corrida nocturna)." >> "$GITHUB_STEP_SUMMARY"
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+
+  native:
+    name: Plugins (C++)
+    needs: plan
+    if: needs.plan.outputs.build == 'true'
     runs-on: windows-2022
     timeout-minutes: 90
+    env:
+      SCCACHE_GHA_ENABLED: 'true'
+      # En la corrida nocturna las pruebas nativas corren en orden aleatorio (detecta dependencias entre pruebas).
+      CATCH_ORDER: ${{ github.event_name == 'schedule' && '--order rand --rng-seed time' || '' }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           submodules: recursive
+          persist-credentials: false
 
       - name: Entorno de Visual Studio (x64)
-        uses: ilammy/msvc-dev-cmd@v1
+        uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
         with:
           arch: x64
 
+      - name: Caché de compilación (sccache)
+        uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
+
       - name: Configurar (CMake + Ninja, Release)
-        run: cmake -S . -B build/release -G Ninja -DCMAKE_BUILD_TYPE=Release
+        # El lanzador también llega a juceaide (JUCE lo pasa a su compilación interna).
+        run: cmake -S . -B build/release -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache
 
       - name: Compilar
         run: cmake --build build/release --parallel
@@ -34,16 +115,12 @@ jobs:
       - name: Pruebas del motor
         shell: pwsh
         run: |
-          & build/release/plugins/ZuenaEQ/run_tests.exe
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & build/release/plugins/ZuenaLuma/luma_tests.exe
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          # ZUENA Link: núcleo (anillo, puente de relojes, WAV, rutas, protocolo) y capa Windows
-          # (memoria compartida entre procesos, motor → receptor de OBS, grabación, WASAPI, tiempo real).
-          & build/release/plugins/ZuenaLink/link_core_tests.exe
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & build/release/plugins/ZuenaLink/link_platform_tests.exe
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $order = if ($env:CATCH_ORDER) { $env:CATCH_ORDER -split ' ' } else { @() }
+          foreach ($t in 'ZuenaEQ/run_tests.exe', 'ZuenaLuma/luma_tests.exe', 'ZuenaLink/link_core_tests.exe', 'ZuenaLink/link_platform_tests.exe') {
+            Write-Host "== $t"
+            & "build/release/plugins/$t" @order
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
 
       - name: Auditoría de interfaz y VST3
         shell: pwsh
@@ -64,40 +141,137 @@ jobs:
           & build/release/plugins/ZuenaLink/obs-sim/link_obs_sim.exe
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: npm
-          cache-dependency-path: Free-VST-Client/package-lock.json
-
-      - name: Pruebas del launcher
-        working-directory: Free-VST-Client
-        run: |
-          npm ci
-          # Los paquetes de plugins no están en el repositorio: se arman con los VST3 recién compilados
-          # (también verifica que la versión de cada DLL coincida con CMake).
-          node build/pack-eq.js --all
-          npm test
-
-      # EB-50: la actualización del launcher se prueba como la usa una persona: app empaquetada e instalada,
-      # abierta desde su carpeta, descarga con el panel desplazado, «Reiniciar y actualizar» y versión nueva abierta.
-      - name: Autoactualización del launcher (app empaquetada)
-        working-directory: Free-VST-Client
+      - name: Resumen de la caché
+        if: always()
         shell: pwsh
         run: |
-          node build/package.js
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          node e2e/self-update.js
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $stats = & $env:SCCACHE_PATH --show-stats 2>&1 | Out-String
+          Write-Host $stats
+          "### Caché de compilación`n``````n$stats``````" | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
 
-      - name: Artefactos (VST3)
-        uses: actions/upload-artifact@v4
+      - name: VST3 probados (con la huella del código)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: zuena-plugins-vst3
+          name: zuena-vst3-${{ needs.plan.outputs.key }}
+          retention-days: 90
+          if-no-files-found: error
           path: |
             build/release/plugins/ZuenaEQ/ZuenaEQ_artefacts/Release/VST3/
             build/release/plugins/ZuenaLuma/ZuenaLuma_artefacts/Release/VST3/
             build/release/plugins/ZuenaLink/ZuenaLink_artefacts/Release/VST3/
             build/release/plugins/ZuenaLink/zuena-link.dll
             build/link-capturas/
+
+  launcher:
+    name: Launcher
+    needs: [plan, native]
+    # Corre siempre que el plan salió bien y los VST3 están (recién compilados o de una corrida anterior).
+    if: ${{ !cancelled() && needs.plan.result == 'success' && (needs.native.result == 'success' || needs.native.result == 'skipped') }}
+    runs-on: windows-2022
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: Free-VST-Client
+        shell: pwsh
+    env:
+      E2E_ROUNDS: ${{ github.event_name == 'schedule' && '3' || '1' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: Free-VST-Client/package-lock.json
+
+      - name: VST3 probados
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: zuena-vst3-${{ needs.plan.outputs.key }}
+          path: build
+          run-id: ${{ needs.native.result == 'success' && github.run_id || needs.plan.outputs.vst3_run }}
+          github-token: ${{ github.token }}
+
+      - name: Dependencias y Electron
+        run: |
+          npm ci
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          # Electron 45 ya no descarga su ejecutable al instalar: se baja acá, verificado con sus sumas oficiales.
+          node node_modules/electron/install.js
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node -e "const p=require('electron'); if(!require('node:fs').existsSync(p)) { console.error('Falta Electron: ' + p); process.exit(1) } console.log('Electron: ' + p)"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Paquetes de plugins (y versión de cada DLL contra CMake)
+        run: |
+          node build/pack-eq.js --all
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Pruebas unitarias
+        run: |
+          npm test
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: E2E (demo, normal, actualización, guía, estadísticas)
+        run: |
+          $rounds = [int]$env:E2E_ROUNDS
+          for ($i = 1; $i -le $rounds; $i++) {
+            foreach ($suite in 'run', 'normal', 'update', 'onboarding', 'stats') {
+              Write-Host "== E2E $suite (ronda $i de $rounds)"
+              node "e2e/$suite.js"
+              if ($LASTEXITCODE -ne 0) {
+                "E2E **$suite** falló en la ronda $i de $rounds. Capturas en el artefacto *e2e-capturas*." | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
+                exit $LASTEXITCODE
+              }
+            }
+          }
+          "E2E: 5 suites × $rounds ronda(s) sin fallas." | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
+
+      - name: Empaquetar el launcher
+        run: |
+          node build/package.js
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Autoactualización real (app empaquetada e instalada, EB-50)
+        run: |
+          node e2e/self-update.js
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Versión candidata (ZIP e instalador)
+        id: release
+        run: |
+          node build/release-launcher.js
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $info = Get-Content dist/release/launcher-build.json -Raw | ConvertFrom-Json
+          "version=$($info.version)" | Out-File -Append -Encoding utf8 $env:GITHUB_OUTPUT
+          @(
+            "### Launcher v$($info.version) (commit $($env:GITHUB_SHA.Substring(0, 7)))",
+            "| Archivo | Tamaño | SHA-256 |", "|---|---|---|",
+            "| $($info.zip.name) | $([math]::Round($info.zip.size / 1MB, 1)) MB | ``$($info.zip.sha256.Substring(0, 16))…`` |",
+            "| $($info.installer.name) | $([math]::Round($info.installer.size / 1MB, 1)) MB | ``$($info.installer.sha256.Substring(0, 16))…`` |",
+            "", "Publicar exactamente esto: ``node tools/publish.mjs --from-ci $($env:GITHUB_RUN_ID)``"
+          ) | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
+
+      - name: Instalador (instala, verifica y rechaza paquetes dañados)
+        run: |
+          npm run test:setup
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Versión candidata probada
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: zuena-launcher-${{ steps.release.outputs.version }}
+          retention-days: 90
           if-no-files-found: error
+          path: Free-VST-Client/dist/release/
+
+      - name: Capturas de las E2E
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-capturas-${{ github.run_attempt }}
+          retention-days: 14
+          if-no-files-found: ignore
+          path: Free-VST-Client/e2e/shots/

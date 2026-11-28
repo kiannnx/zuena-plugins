@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Descargar ZUENA Plugins
+    url: https://kiannnx.github.io/zuena-plugins-releases/
+    about: Página oficial de descarga, con el SHA-256 de cada archivo.
+  - name: Reportar una vulnerabilidad en privado
+    url: https://github.com/kiannnx/zuena-plugins/security/advisories/new
+    about: Para problemas de seguridad. No los publiques como issue.

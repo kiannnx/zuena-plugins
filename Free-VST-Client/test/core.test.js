@@ -503,6 +503,34 @@ test('launcher: descarga verificada y prepara la versión nueva junto a la insta
   }
 });
 
+test('publicar desde el CI: solo se acepta la versión, el commit y los archivos exactos que se probaron', async () => {
+  const { checkRelease, INFO } = require('../build/release-launcher');
+  const dir = await tmp();
+  const zip = Buffer.from('zip de prueba');
+  const exe = Buffer.from('instalador de prueba');
+  await fs.writeFile(path.join(dir, 'z.zip'), zip);
+  await fs.writeFile(path.join(dir, 's.exe'), exe);
+  const commit = 'a'.repeat(40);
+  const info = {
+    schema: 1, product: 'ZUENA Plugins', version: '0.2.5', commit, notes: ['x'],
+    zip: { name: 'z.zip', sha256: sha(zip), size: zip.length },
+    installer: { name: 's.exe', sha256: sha(exe), size: exe.length },
+  };
+  const write = (data) => fs.writeFile(path.join(dir, INFO), JSON.stringify(data));
+  await write(info);
+  await assert.rejects(checkRelease(dir, { version: '0.2.6', commit }), /armó la v0\.2\.5, no la v0\.2\.6/);
+  await assert.rejects(checkRelease(dir, { version: '0.2.5', commit: 'b'.repeat(40) }), /armó el commit/);
+  await write({ ...info, product: 'Otro' });
+  await assert.rejects(checkRelease(dir, { version: '0.2.5', commit }), /no es de ZUENA Plugins/);
+  await write({ ...info, zip: { ...info.zip, sha256: '0'.repeat(64) } });
+  await assert.rejects(checkRelease(dir, { version: '0.2.5', commit }), /z\.zip no coincide/);
+  await write({ ...info, installer: { ...info.installer, size: exe.length + 1 } });
+  await assert.rejects(checkRelease(dir, { version: '0.2.5', commit }), /s\.exe no coincide/);
+  // Con todo coincidiendo, lo último que se exige es un instalador válido que contenga ese ZIP.
+  await write(info);
+  await assert.rejects(checkRelease(dir, { version: '0.2.5', commit }), /Cabecera PE|instalador/);
+});
+
 /** Instalación de prueba + versión preparada, y un «launcher» (node) que corre unos segundos. */
 async function fakeInstall(dir, appSeconds, cwdOf) {
   const appRoot = path.join(dir, 'ZUENA Plugins');

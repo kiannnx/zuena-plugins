@@ -34,7 +34,10 @@ async function main() {
     const invalid = path.join(scratch, 'invalid.exe');
     await run('fixture', zip);
     await appendPayload(harness, zip, invalid);
-    const setup = path.join(dist, setupName(version));
+    // El instalador de publicación (build/release-launcher.js) queda en dist/release; el armado suelto, en dist.
+    const candidates = [path.join(dist, 'release', setupName(version)), path.join(dist, setupName(version))];
+    const setup = (await Promise.all(candidates.map((f) => fs.access(f).then(() => f, () => null)))).find(Boolean);
+    if (!setup) throw new Error(`Falta el instalador: ${candidates.join(' o ')}`);
     const damaged = path.join(scratch, 'damaged.exe');
     await fs.copyFile(setup, damaged);
     const file = await fs.open(damaged, 'r+');

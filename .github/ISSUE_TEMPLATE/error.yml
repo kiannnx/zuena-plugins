@@ -1,0 +1,60 @@
+name: Reportar un error
+description: Algo no funciona como debería en el launcher o en un plugin.
+title: "[Error] "
+labels: [error]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Gracias por avisar. ZUENA Plugins está en acceso anticipado y cada reporte ayuda a corregirlo.
+        Si es un problema de seguridad, no lo publiques acá: seguí SECURITY.md.
+  - type: dropdown
+    id: producto
+    attributes:
+      label: Producto
+      options:
+        - Launcher ZUENA Plugins
+        - ZUENA EQ
+        - ZUENA Luma
+        - ZUENA Link
+        - Instalador
+        - Página de descarga
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Versión
+      description: La ves en Ajustes del launcher o en la ficha del plugin.
+      placeholder: "0.3.5"
+    validations:
+      required: true
+  - type: input
+    id: entorno
+    attributes:
+      label: Windows y DAW
+      placeholder: "Windows 11 24H2, FL Studio 2025"
+    validations:
+      required: true
+  - type: textarea
+    id: pasos
+    attributes:
+      label: Cómo reproducirlo
+      description: Paso a paso, desde abrir el programa.
+      placeholder: |
+        1. Abrí ZUENA EQ en una pista
+        2. Cambié la fase a Natural
+        3. ...
+    validations:
+      required: true
+  - type: textarea
+    id: esperado
+    attributes:
+      label: Qué esperabas y qué pasó
+    validations:
+      required: true
+  - type: textarea
+    id: extra
+    attributes:
+      label: Capturas o archivos
+      description: Arrastrá capturas, un vídeo corto o el preset que lo provoca.
