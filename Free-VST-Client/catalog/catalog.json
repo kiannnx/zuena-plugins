@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updated": "2026-11-28",
+  "updated": "2026-11-29",
   "featured": "zuena-eq",
   "plugins": [
     {
@@ -348,7 +348,7 @@
     {
       "id": "zuena-link",
       "name": "ZUENA Link",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "status": "available",
       "category": "Transmisión",
       "icon": "wave",
@@ -465,9 +465,9 @@
       ],
       "downloads": {
         "win32": {
-          "url": "bundled://zuena-link-0.1.0-win32.zip",
-          "sha256": "450764a7cf844b2bbfe2991326556bef923be8f60f1548db69f7efbad70291d9",
-          "size": 4549850
+          "url": "bundled://zuena-link-0.1.1-win32.zip",
+          "sha256": "aa76bad2ef5db95df3a643aa7b4bb6bd1be2a81d00ce9765e550b75492682ea7",
+          "size": 4554458
         }
       }
     }
