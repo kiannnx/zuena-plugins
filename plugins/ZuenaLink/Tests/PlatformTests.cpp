@@ -426,11 +426,9 @@ TEST_CASE("Dispositivos: la lista se arma y, si hay una salida, WASAPI la abre y
         CHECK_FALSE(e.id.empty());
         CHECK(e.channels >= 1);
     }
+    // Sin salidas de audio (los equipos del CI) la prueba queda como omitida en el informe, no como pasada.
     if (list.empty())
-    {
-        WARN("Este equipo no tiene salidas de audio: se omite la prueba de WASAPI.");
-        return;
-    }
+        SKIP("Este equipo no tiene salidas de audio: se omite la prueba de WASAPI.");
     // Se manda silencio (el motor sin señal): no suena nada aunque sea la salida por defecto.
     LinkEngine engine;
     const auto def = std::find_if(list.begin(), list.end(), [](const Endpoint &e) { return e.isDefault; });
