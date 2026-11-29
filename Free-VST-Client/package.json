@@ -10,6 +10,7 @@
     "start": "electron .",
     "demo": "electron . --demo",
     "test": "node --test --test-timeout=30000 test/*.test.js",
+    "test:ci": "node -e \"require('node:fs').mkdirSync('../build/reports',{recursive:true})\" && node --test --test-timeout=30000 --test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=../build/reports/launcher-unit.xml test/*.test.js",
     "pack:eq": "node build/pack-eq.js",
     "pack:luma": "node build/pack-eq.js zuena-luma",
     "package": "node build/pack-eq.js --all && node build/package.js",

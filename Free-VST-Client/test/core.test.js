@@ -679,14 +679,18 @@ test('EB-53: si Windows se apaga entre los dos renombres, al iniciar sesión se 
 test('EB-53: si el launcher se vuelve a abrir mientras espera, no toca nada y lo deja para el próximo cierre', { skip: process.platform !== 'win32', timeout: 120000 }, async () => {
   const dir = await tmp();
   const { appRoot, workDir, app } = await fakeInstall(dir, 0.3, () => dir);
-  // «Se vuelve a abrir»: un proceso que corre desde la carpeta de la app durante toda la espera del script (30 s de reloj).
+  // «Se vuelve a abrir»: un proceso que corre desde la carpeta de la app durante toda la espera del script.
+  // La espera es de reloj (EB-53): acá 3 s para no frenar las pruebas; en producción, UPDATE_WAIT_SECONDS.
+  assert.equal(launcherUpdate.UPDATE_WAIT_SECONDS, 30, 'en producción espera 30 s a que se cierre la app');
   const reopened = path.join(appRoot, 'ZUENA Plugins.exe');
   await fs.copyFile(process.execPath, reopened);
   const again = require('node:child_process').spawn(reopened, ['-e', 'setTimeout(() => {}, 60000)'], { cwd: dir, stdio: 'ignore' });
   try {
-    await launcherUpdate.applyOnExit({ pid: app.pid, appRoot, staged: `${appRoot}.nuevo`, exePath: reopened, workDir, version: '9.9.9', relaunch: false, runOnceKey: TEST_RUN_ONCE });
-    const r = await waitResult(workDir, 75000);
+    await launcherUpdate.applyOnExit({ pid: app.pid, appRoot, staged: `${appRoot}.nuevo`, exePath: reopened, workDir, version: '9.9.9', relaunch: false, runOnceKey: TEST_RUN_ONCE, waitSeconds: 3 });
+    const started = Date.now();
+    const r = await waitResult(workDir, 45000);
     assert.deepEqual(r, { ok: false, version: '9.9.9', error: '', skipped: true });
+    assert.ok(Date.now() - started >= 2500, 'esperó los segundos de reloj pedidos antes de rendirse');
     assert.equal(await fs.readFile(path.join(appRoot, 'version.txt'), 'utf8'), 'viejo', 'no se tocó la instalación');
     assert.equal(await fs.readFile(path.join(`${appRoot}.nuevo`, 'version.txt'), 'utf8'), 'nuevo', 'la versión nueva sigue lista');
   } finally {

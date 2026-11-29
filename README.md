@@ -184,9 +184,12 @@ Con Smart App Control activado, Windows bloquea ejecutables propios sin firmar, 
 |---|---|
 | Plan | Calcula la huella del código nativo. Si ya hay VST3 probados con esa huella, no recompila C++ |
 | Plugins (C++) | Compila con caché (sccache), corre las pruebas del motor y audita interfaz, VST3 y la fuente de OBS |
-| Launcher | Pruebas unitarias, las cinco suites E2E con la app real, autoactualización con la app empaquetada e instalada, y el instalador. Guarda la versión candidata |
+| Launcher · unitarias | Pruebas unitarias del launcher. Arranca enseguida, en paralelo con C++ |
+| E2E · demo, E2E · resto | Las cinco suites E2E con la app real, repartidas en dos trabajos paralelos |
+| Launcher · paquete | Empaqueta el launcher, prueba la autoactualización con la app instalada y el instalador. Guarda la versión candidata |
+| Launcher | Puerta final: pasa solo si pasó todo lo anterior. Es lo que exige la publicación |
 
-Cada noche se recompila todo, las pruebas nativas corren en orden aleatorio y las E2E se repiten tres veces. Si una E2E falla, sus capturas quedan en el artefacto `e2e-capturas`.
+Las pruebas de C++ y las unitarias dejan una tabla en el resumen de la corrida y sus informes JUnit en los artefactos `informes-*`. Cada noche se recompila todo, las pruebas nativas corren en orden aleatorio y las E2E se repiten tres veces. Si una E2E falla, sus capturas quedan en el artefacto `e2e-capturas-*`.
 
 Se publica exactamente lo que probó el CI: `node tools/publish.mjs --from-ci <corrida>`. El script comprueba que la corrida pasó entera, que probó el mismo código y que cada archivo coincide en tamaño y SHA-256.
 

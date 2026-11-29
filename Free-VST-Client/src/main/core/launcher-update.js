@@ -167,7 +167,10 @@ async function writeRecovery({ workDir, appRoot, staged, version }) {
   await fsp.writeFile(recoverConfigPath(workDir), JSON.stringify({ appRoot, staged, old: `${appRoot}.anterior`, version, result: resultPath(workDir) }), 'utf8');
 }
 
-async function applyOnExit({ pid, appRoot, staged, exePath, workDir, version, relaunch = true, runOnceKey = RUN_ONCE_KEY }) {
+/** Cuánto espera el script a que se cierre la app antes de dejarlo para el próximo cierre (segundos de reloj). */
+const UPDATE_WAIT_SECONDS = 30;
+
+async function applyOnExit({ pid, appRoot, staged, exePath, workDir, version, relaunch = true, runOnceKey = RUN_ONCE_KEY, waitSeconds = UPDATE_WAIT_SECONDS }) {
   const old = `${appRoot}.anterior`;
   await writeRecovery({ workDir, appRoot, staged, version });
   const dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'zuena-update-'));
@@ -175,7 +178,7 @@ async function applyOnExit({ pid, appRoot, staged, exePath, workDir, version, re
   const script = path.join(dir, 'update.ps1');
   await fsp.writeFile(cfg, JSON.stringify({
     pid, appRoot, staged, old, exePath, relaunch, version, result: resultPath(workDir), info: stagedInfoPath(workDir),
-    runOnceKey, runOnceName: RUN_ONCE_NAME, recover: recoverCommand(workDir),
+    runOnceKey, runOnceName: RUN_ONCE_NAME, recover: recoverCommand(workDir), wait: waitSeconds,
   }), 'utf8');
   await fsp.writeFile(script, `﻿$ErrorActionPreference = 'Stop'
 $c = Get-Content -Raw -Encoding UTF8 -LiteralPath '${cfg.replace(/'/g, "''")}' | ConvertFrom-Json
@@ -198,9 +201,9 @@ function Set-Recovery {
   } catch { }
 }
 function Clear-Recovery { Remove-ItemProperty -LiteralPath $c.runOnceKey -Name $c.runOnceName -ErrorAction SilentlyContinue }
-# Hasta 30 s de reloj (no de vueltas: con el equipo cargado cada revisión de procesos tarda más).
+# Hasta $c.wait s de reloj (no de vueltas: con el equipo cargado cada revisión de procesos tarda más).
 $clock = [Diagnostics.Stopwatch]::StartNew()
-while ((Test-AppRunning) -and $clock.Elapsed.TotalSeconds -lt 30) { Start-Sleep -Milliseconds 200 }
+while ((Test-AppRunning) -and $clock.Elapsed.TotalSeconds -lt $c.wait) { Start-Sleep -Milliseconds 200 }
 if (Test-AppRunning) {
   # La app se volvió a abrir: no se toca nada; se instala la próxima vez que se cierre.
   Write-Result @{ ok = $false; skipped = $true; version = $c.version; error = '' }
@@ -236,5 +239,5 @@ Remove-Item -LiteralPath (Split-Path -Parent $MyInvocation.MyCommand.Path) -Recu
 
 module.exports = {
   parseManifest, fetchManifest, isNewer, prepareUpdate, applyOnExit, findAppRoot, readStaged, takeResult,
-  recoverCommand, recoverScriptPath, writeRecovery, RUN_ONCE_NAME,
+  recoverCommand, recoverScriptPath, writeRecovery, RUN_ONCE_NAME, UPDATE_WAIT_SECONDS,
 };
