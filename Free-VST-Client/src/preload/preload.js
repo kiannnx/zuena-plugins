@@ -29,6 +29,7 @@ contextBridge.exposeInMainWorld('hub', {
   setOnline: (on) => invoke('settings:setOnline', on),
   setStats: (on) => invoke('settings:setStats', on),
   setDesktopNotify: (on) => invoke('settings:setDesktopNotify', on),
+  setAutoUpdate: (on) => invoke('settings:setAutoUpdate', on),
   testNotification: () => invoke('notif:test'),
   checkOnline: () => invoke('online:check'),
   downloadLauncherUpdate: () => invoke('launcher:download'),

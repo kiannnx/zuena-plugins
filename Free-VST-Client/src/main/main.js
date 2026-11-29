@@ -25,7 +25,7 @@ const DEMO = process.argv.includes('--demo') || process.env.FREEVST_DEMO === '1'
 const ROOT = path.join(__dirname, '..', '..');
 const RENDERER_INDEX = path.join(ROOT, 'src', 'renderer', 'index.html');
 const MAX_NOTIFICATIONS = 50;
-const CHECK_EVERY_MS = 6 * 60 * 60 * 1000; // revisión periódica con la app abierta
+const CHECK_EVERY_MS = 2 * 60 * 60 * 1000; // revisión periódica con la app abierta (versiones dos veces por semana)
 const CHECK_ON_FOCUS_MS = 30 * 60 * 1000; // al volver a la ventana, si pasó más de media hora
 const STATS_EVERY_MS = 12 * 60 * 60 * 1000; // estadísticas: como mucho cada 12 h, o al cambiar los plugins
 // Destino de las estadísticas: la suite E2E lo apunta a un servidor local para no tocar los datos reales.
@@ -48,8 +48,22 @@ if (process.env.FREEVST_USER_DATA) app.setPath('userData', path.resolve(process.
 // --uninstall: lo abre «Aplicaciones instaladas» de Windows. No compite por la instancia única: si el launcher
 // está abierto, se avisa en lugar de cerrarse en silencio.
 const UNINSTALL = process.argv.includes('--uninstall');
+// Diagnóstico opcional (FREEVST_DEBUG=1, lo usan las E2E al investigar): quién cierra la app y por qué.
+if (process.env.FREEVST_DEBUG === '1') {
+  for (const name of ['quit', 'exit']) {
+    const original = app[name].bind(app);
+    app[name] = (...args) => { console.error(`[depuración] app.${name}(${args.join(', ')})\n${new Error().stack}`); return original(...args); };
+  }
+  app.on('before-quit', () => console.error('[depuración] before-quit'));
+  app.on('window-all-closed', () => console.error('[depuración] window-all-closed'));
+  app.on('render-process-gone', (_e, _wc, d) => console.error(`[depuración] render-process-gone ${JSON.stringify(d)}`));
+  app.on('browser-window-created', (_e, w) => w.on('close', () => console.error(`[depuración] close de la ventana\n${new Error().stack}`)));
+}
 const primaryInstance = app.requestSingleInstanceLock();
-if (!UNINSTALL && !primaryInstance) app.quit();
+if (!UNINSTALL && !primaryInstance) {
+  console.error('ZUENA Plugins ya está abierto: se muestra esa ventana y esta copia se cierra.');
+  app.quit();
+}
 app.setAppUserModelId(dist.APP_USER_MODEL_ID); // necesario para las notificaciones de Windows
 
 const userFile = (name) => path.join(app.getPath('userData'), DEMO ? name.replace('.json', '-demo.json') : name);
@@ -133,6 +147,7 @@ async function fullState() {
     catalogSource: catalogMeta.source,
     online: !!settings.get('online'),
     desktopNotify: !!settings.get('desktopNotify'),
+    autoUpdate: settings.get('autoUpdate') !== false,
     stats: !!settings.get('stats'),
     onboarded: !!settings.get('onboarded'),
     lastCheck: settings.get('lastCheck') || 0,
@@ -244,7 +259,10 @@ async function checkLauncher() {
       launcherInfo = { ...launcherInfo, update: m, phase: keep ? 'ready' : launcherInfo.phase === 'download' ? 'download' : 'available', ...(keep ? {} : { staged: null, stagedVersion: null }) };
       broadcastLauncher();
     }
-    if (settings.get('launcherNotified') !== m.version) {
+    if (autoUpdating()) {
+      // Actualización automática: se descarga en segundo plano (sin frenar la revisión) y se instala al cerrar.
+      if (['available', 'error'].includes(launcherInfo.phase)) downloadLauncherUpdate().catch(() => {});
+    } else if (settings.get('launcherNotified') !== m.version) {
       await settings.set('launcherNotified', m.version);
       notify('info', `ZUENA Plugins ${m.version} disponible. Actualizalo desde Ajustes.`, { desktop: true, kind: 'launcher', target: { section: 'settings' } });
     }
@@ -252,6 +270,9 @@ async function checkLauncher() {
     /* sin conexión o manifiesto inválido: se reintenta en la próxima revisión */
   }
 }
+
+/** El launcher se actualiza solo salvo que el usuario lo apague (Ajustes), y solo en la app empaquetada. */
+const autoUpdating = () => app.isPackaged && !DEMO && settings.get('autoUpdate') !== false;
 
 /** Revisión en línea: catálogo (plugins nuevos y actualizaciones) y versión del launcher. */
 function checkOnline({ force = false } = {}) {
@@ -276,6 +297,30 @@ function checkOnline({ force = false } = {}) {
 const updatesDir = () => path.join(app.getPath('userData'), 'updates');
 
 /**
+ * Programa el reemplazo de la carpeta del launcher por la versión preparada para cuando la app se cierre.
+ * `relaunch`: «Reiniciar y actualizar» la vuelve a abrir; al cerrar normalmente, la próxima vez abre la nueva.
+ * Se programa una sola vez.
+ */
+let swapScheduled = false;
+async function scheduleLauncherSwap({ relaunch }) {
+  if (swapScheduled || launcherInfo.phase !== 'ready' || !launcherInfo.staged) return false;
+  swapScheduled = true;
+  try {
+    // Las pruebas usan su propia clave de recuperación (solo bajo HKCU\Software\ZUENA-Pruebas), nunca la RunOnce real.
+    const testKey = process.env.FREEVST_RUN_ONCE_KEY;
+    const runOnceKey = testKey && /^HKCU:\\Software\\ZUENA-Pruebas\\/i.test(testKey) ? testKey : undefined;
+    await launcherUpdate.applyOnExit({
+      pid: process.pid, appRoot: dist.runningRoot(), staged: launcherInfo.staged, exePath: process.execPath,
+      workDir: updatesDir(), version: launcherInfo.stagedVersion, relaunch, ...(runOnceKey ? { runOnceKey } : {}),
+    });
+    return true;
+  } catch (e) {
+    swapScheduled = false;
+    throw e;
+  }
+}
+
+/**
  * Al arrancar: cuenta cómo terminó el último reemplazo y, si quedó una versión descargada sin instalar
  * (el reemplazo falló o el usuario no reinició), la ofrece lista para instalar sin volver a descargarla.
  */
@@ -283,9 +328,19 @@ async function restoreLauncherUpdate() {
   if (DEMO || !app.isPackaged) return;
   const result = await launcherUpdate.takeResult(updatesDir());
   if (result?.ok && result.version === app.getVersion()) {
+    await settings.set('updateFailures', null);
     notify('success', `ZUENA Plugins se actualizó a la v${result.version}.`, { kind: 'launcher', target: { section: 'settings' } });
-  } else if (result && !result.ok) {
-    notify('error', `No se pudo instalar la v${result.version} del launcher${result.error ? ` (${result.error})` : ''}. Probá de nuevo desde Ajustes › Reiniciar y actualizar.`, { kind: 'error', target: { section: 'settings' } });
+  } else if (result && !result.ok && !result.skipped) {
+    // Se reintenta solo en el próximo cierre. Se avisa la primera vez y, si insiste, a la tercera con la salida.
+    const prev = settings.get('updateFailures');
+    const count = prev?.version === result.version ? prev.count + 1 : 1;
+    await settings.set('updateFailures', { version: result.version, count });
+    const why = result.error ? ` (${result.error})` : '';
+    if (count === 1) {
+      notify('error', `No se pudo instalar la v${result.version} del launcher${why}. Se vuelve a intentar al cerrar; también podés usar Ajustes › Reiniciar y actualizar.`, { kind: 'error', target: { section: 'settings' } });
+    } else if (count === 3) {
+      notify('error', `La v${result.version} del launcher sigue sin instalarse${why}. Descargá el instalador desde la página de ZUENA Plugins: instala encima, sin desinstalar.`, { kind: 'error', target: { section: 'settings' } });
+    }
   }
   const ready = await launcherUpdate.readStaged({ workDir: updatesDir(), current: app.getVersion() });
   if (ready) {
@@ -311,6 +366,10 @@ async function downloadLauncherUpdate() {
     });
     launcherInfo.stagedVersion = m.version;
     launcherInfo.phase = 'ready';
+    if (autoUpdating() && settings.get('launcherReadyNotified') !== m.version) {
+      await settings.set('launcherReadyNotified', m.version);
+      notify('info', `ZUENA Plugins ${m.version} está lista: se instala sola al cerrar el launcher. Si querés, reiniciá ahora desde Ajustes.`, { desktop: true, kind: 'launcher', target: { section: 'settings' } });
+    }
   } catch (e) {
     launcherInfo.phase = 'error';
     launcherInfo.message = e.message;
@@ -553,12 +612,15 @@ function registerIpc() {
   handle('launcher:download', () => downloadLauncherUpdate());
   handle('launcher:restart', async () => {
     if (launcherInfo.phase !== 'ready' || !launcherInfo.staged) throw new Error('La actualización todavía no está lista');
-    await launcherUpdate.applyOnExit({
-      pid: process.pid, appRoot: dist.runningRoot(), staged: launcherInfo.staged, exePath: process.execPath,
-      workDir: updatesDir(), version: launcherInfo.stagedVersion,
-    });
+    await scheduleLauncherSwap({ relaunch: true });
     setTimeout(() => app.quit(), 150);
     return true;
+  });
+  handle('settings:setAutoUpdate', async (on) => {
+    await settings.set('autoUpdate', !!on);
+    // Al volver a encenderla, si ya hay una versión nueva se empieza a descargar enseguida.
+    if (on) checkLauncher().catch(() => {});
+    return fullState();
   });
   handle('app:installSelf', async (opts) => {
     if (!app.isPackaged) throw new Error('La instalación en el equipo solo funciona en la app empaquetada');
@@ -651,6 +713,8 @@ app.whenReady().then(async () => {
     newsSeen: {}, knownPlugins: null,
     // Guía de inicio: la conexión a internet y los avisos se piden ahí; hasta entonces todo es local.
     onboarded: process.env.FREEVST_ONBOARDED === '1', online: false, desktopNotify: true, lastCheck: 0, launcherNotified: '',
+    // El launcher se actualiza solo (se apaga solo si el usuario lo pide en Ajustes); fallas seguidas por versión.
+    autoUpdate: true, launcherReadyNotified: '', updateFailures: null,
     // Estadísticas anónimas: apagadas hasta que el usuario las active (guía de inicio o Ajustes).
     stats: false, installId: '', statsLast: 0, statsSig: '', statsAsked: false,
   });
@@ -682,9 +746,11 @@ app.whenReady().then(async () => {
   }
 });
 
-app.on('window-all-closed', () => {
+app.on('window-all-closed', async () => {
   for (const j of jobs.values()) j.controller.abort();
   demoServer?.close();
   packageServer?.close();
+  // Actualización automática: si hay una versión lista, se instala ahora que se cierra (sin volver a abrir).
+  if (autoUpdating()) await scheduleLauncherSwap({ relaunch: false }).catch(() => {});
   app.quit();
 });

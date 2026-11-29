@@ -1051,7 +1051,9 @@ function launcherBlock(st) {
       ? `<div class="lu__head">Novedades de la v${v}</div><ul class="lu__notes">${l.update.notes.map((n) => `<li>${esc(n)}</li>`).join('')}</ul>` : '';
     const action = l.phase === 'download'
       ? `<div class="progress"><span class="progress__fill" style="transform:scaleX(${pct / 100})"></span></div><div class="lu__pct">Descargando · ${pct}%</div>`
-      : l.phase === 'ready' ? `<button class="pill pill--primary pill--sm" data-a="launcher-restart">Reiniciar y actualizar a la v${v}</button><div class="field__help">Ya está descargada. ZUENA Plugins se cierra, se actualiza y se vuelve a abrir solo en unos segundos.</div>`
+      : l.phase === 'ready' ? (st.autoUpdate
+        ? `<button class="pill pill--primary pill--sm" data-a="launcher-restart">Reiniciar y actualizar ahora</button><div class="field__help">Ya está descargada: se instala sola al cerrar ZUENA Plugins. Si no querés esperar, reiniciá ahora y se vuelve a abrir en unos segundos.</div>`
+        : `<button class="pill pill--primary pill--sm" data-a="launcher-restart">Reiniciar y actualizar a la v${v}</button><div class="field__help">Ya está descargada. ZUENA Plugins se cierra, se actualiza y se vuelve a abrir solo en unos segundos.</div>`)
         : `<button class="pill pill--primary pill--sm" data-a="launcher-download">${l.phase === 'error' ? 'Reintentar' : `Descargar la v${v}`}</button>${l.phase === 'error' ? `<div class="note">${esc(l.message)}</div>` : ''}`;
     body = `<div class="lu__line"><span class="lu__ver">Tenés la v${esc(st.appVersion)}</span><span class="chip chip--update">v${v} disponible</span></div>${notes}<div class="field__actions">${action}</div>`;
   }
@@ -1087,6 +1089,9 @@ function renderSettings() {
       <label class="set-row"><span><span class="set-row__title">Estadísticas anónimas</span>
         <span class="set-row__desc">Un número al azar por instalación, la versión del launcher y de Windows, y qué plugins tenés. Nada personal. Si lo apagás, se borra lo enviado.</span></span>
         <input type="checkbox" class="switch" data-set="stats"${st.stats ? ' checked' : ''}${st.demo ? ' disabled' : ''} /></label>
+      <label class="set-row"><span><span class="set-row__title">Actualizar ZUENA Plugins automáticamente</span>
+        <span class="set-row__desc">Las versiones nuevas se descargan solas y se instalan al cerrar el launcher. Si lo apagás, te avisamos y elegís cuándo.</span></span>
+        <input type="checkbox" class="switch" data-set="autoUpdate"${st.autoUpdate ? ' checked' : ''}${st.demo ? ' disabled' : ''} /></label>
       <label class="set-row"><span><span class="set-row__title">Avisos de Windows</span>
         <span class="set-row__desc">Plugins nuevos y actualizaciones, aunque la ventana esté en segundo plano.</span></span>
         <input type="checkbox" class="switch" data-set="desktopNotify"${st.desktopNotify ? ' checked' : ''} /></label>
@@ -1139,6 +1144,11 @@ function renderSettings() {
       S.meta = { source: r.source, warning: r.warning, errors: r.errors };
       applyAppState(r.state);
       toast(r.warning ? 'error' : 'success', r.warning ?? (sw.checked ? 'Conectado al catálogo en línea' : 'Conexión apagada: usando los plugins incluidos'));
+    } else if (sw.dataset.set === 'autoUpdate') {
+      const r = await act(() => hub.setAutoUpdate(sw.checked));
+      if (!r) { sw.checked = !sw.checked; return; }
+      applyAppState(r);
+      toast('success', sw.checked ? 'El launcher se va a actualizar solo' : 'Actualización automática apagada: te avisamos cuando haya una versión nueva');
     } else if (sw.dataset.set === 'stats') {
       const r = await act(() => hub.setStats(sw.checked));
       if (!r) { sw.checked = !sw.checked; return; }

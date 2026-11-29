@@ -32,6 +32,9 @@ const PUB = join(ROOT, 'publish', 'zuena-plugins-releases');
 const OSS = join(ROOT, 'publish', 'zuena-plugins');
 const SOURCE_REPO = 'kiannnx/zuena-plugins';
 const LAUNCHER_JOB = 'Launcher';
+// Aviso para quien tiene 0.2.3 o 0.2.4: su actualizador no puede reemplazar la carpeta (EB-50).
+const LEGACY_UPDATER_NOTE = 'Si tenés la 0.2.3 o la 0.2.4 y al reiniciar sigue la misma versión, instalá esta con el instalador de kiannnx.github.io/zuena-plugins-releases: va encima, sin desinstalar. Es una sola vez.';
+if (LEGACY_UPDATER_NOTE.length > 200) throw new Error('El aviso para 0.2.3 y 0.2.4 supera los 200 caracteres que muestra el launcher.');
 const DRY = process.argv.includes('--dry-run');
 // --from-ci <corrida>: publica el launcher que armó y probó esa corrida del CI (no se arma nada en este equipo).
 const FROM_CI = process.argv.includes('--from-ci') ? (process.argv[process.argv.indexOf('--from-ci') + 1] ?? '') : null;
@@ -134,7 +137,12 @@ function checkCiRun(runId) {
   const launcherJob = r.jobs.find((j) => j.name === LAUNCHER_JOB);
   if (launcherJob?.conclusion !== 'success') throw new Error(`En la corrida ${runId} el trabajo «${LAUNCHER_JOB}» no pasó: ${r.url}`);
   run(process.execPath, [join(ROOT, 'tools', 'oss', 'export.mjs')], { cwd: ROOT });
-  const pending = run('git', ['status', '--porcelain'], { cwd: OSS });
+  // JUCE y Catch2 son submódulos: el repositorio guarda su commit, no los archivos, y la exportación deja sus
+  // carpetas vacías. Lo que cuenta es todo lo demás (los commits de los submódulos ya están en el commit probado).
+  const submodules = run('git', ['config', '-f', '.gitmodules', '--get-regexp', '^submodule\\..*\\.path$'], { cwd: OSS })
+    .split(/\r?\n/).filter(Boolean).map((l) => l.split(/\s+/)[1]);
+  if (!submodules.length) throw new Error('No se encontraron los submódulos en .gitmodules del código exportado');
+  const pending = run('git', ['status', '--porcelain', '--', '.', ...submodules.map((p) => `:(exclude)${p}`)], { cwd: OSS });
   if (pending) throw new Error(`El código actual tiene cambios que el CI no probó:\n${pending}\nExportá, subí y esperá una corrida verde.`);
   const head = run('git', ['rev-parse', 'HEAD'], { cwd: OSS });
   if (head !== r.headSha) throw new Error(`La corrida ${runId} probó ${r.headSha.slice(0, 7)}, pero el código actual es ${head.slice(0, 7)}.`);
@@ -175,8 +183,11 @@ async function publishLauncher() {
   }
   const files = fromCi ? await launcherFromCi(FROM_CI, version) : await launcherLocal(version, pkg.zuena?.releaseNotes ?? []);
   const fileInfo = (file) => ({ url: assetUrl(tag, basename(file)), sha256: sha256(file), size: statSync(file).size });
+  // `changes`: novedades de la versión (las muestra el launcher desde 0.2.5). `notes`: lo que lee el actualizador
+  // de 0.2.3 y 0.2.4, que no puede instalar solo (EB-50): primero el aviso de cómo pasar, después las novedades.
   const manifest = {
-    schema: 1, version, published: new Date().toISOString().slice(0, 10), notes: files.notes,
+    schema: 1, version, published: new Date().toISOString().slice(0, 10),
+    changes: files.notes, notes: [LEGACY_UPDATER_NOTE, ...files.notes].slice(0, 8),
     downloads: { win32: fileInfo(files.zip) },
     installers: { win32: fileInfo(files.installer) },
   };
