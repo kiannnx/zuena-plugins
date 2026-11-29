@@ -3,9 +3,9 @@
 #                         binarios probados con esa misma huella (artefacto vigente), no se vuelve a compilar C++.
 #   Plugins (C++)         compila con caché (sccache), corre las pruebas del motor y las auditorías de interfaz y VST3,
 #                         y guarda los VST3 con la huella en el nombre. Solo si cambió el código nativo.
-#   Launcher · unitarias  arranca enseguida, en paralelo con C++ (no necesita los VST3).
-#   E2E · demo / resto    arman los paquetes con esos VST3 y corren TODAS las E2E (demo, normal, actualización de
-#                         plugins, guía de inicio, estadísticas) en dos trabajos paralelos.
+#   Launcher · unitarias  pruebas unitarias con los paquetes armados con esos VST3 (el repo no guarda los .zip).
+#   E2E · demo / resto    corren TODAS las E2E (demo, normal, actualización de plugins, guía de inicio,
+#                         estadísticas) en dos trabajos. Unitarias, E2E y paquete corren en paralelo.
 #   Launcher · paquete    empaqueta el launcher, prueba su autoactualización real (EB-50) y el instalador, y guarda
 #                         la versión candidata.
 #   Launcher              puerta final: exige que todo lo anterior haya pasado. Es el trabajo que mira
@@ -187,7 +187,8 @@ jobs:
 
   unit:
     name: Launcher · unitarias
-    # No necesita los VST3: corre en paralelo con la compilación de C++.
+    needs: [plan, native]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && (needs.native.result == 'success' || needs.native.result == 'skipped') }}
     runs-on: windows-2022
     timeout-minutes: 20
     defaults:
@@ -200,6 +201,10 @@ jobs:
           persist-credentials: false
 
       - uses: ./.github/actions/launcher-setup
+        with:
+          vst3-key: ${{ needs.plan.outputs.key }}
+          vst3-run: ${{ needs.native.result == 'success' && github.run_id || needs.plan.outputs.vst3_run }}
+          token: ${{ github.token }}
 
       - name: Pruebas unitarias
         run: |

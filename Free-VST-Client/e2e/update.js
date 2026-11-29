@@ -37,8 +37,10 @@ const { buildManifest, MANIFEST_REL, readBundleVersion } = require('../src/main/
   const ok = (m) => console.log(`✔ ${m}`);
   try {
     const hero = '.hero__inner:not(.is-leaving)';
-    // Animación de apertura: se quita sola en poco más de un segundo y no bloquea la interfaz.
-    await win.locator('#intro').waitFor({ state: 'detached', timeout: 4000 });
+    // Animación de apertura: se quita sola en poco más de un segundo (como mucho 3 s después de que arranca la
+    // interfaz) y no bloquea nada. El plazo cuenta desde que existe la ventana: en un equipo recién encendido el
+    // script de la interfaz puede arrancar varios segundos después (EB-55).
+    await win.locator('#intro').waitFor({ state: 'detached', timeout: 12000 });
     ok('la animación de apertura terminó y se quitó del DOM');
     await win.locator(`${hero} .hero__title`, { hasText: 'ZUENA EQ' }).waitFor({ timeout: 15000 });
     await win.locator(`${hero} .pill--primary`, { hasText: `Actualizar a v${latest}` }).waitFor({ timeout: 10000 });
