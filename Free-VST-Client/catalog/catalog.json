@@ -402,11 +402,11 @@
       "gallery": [
         {
           "src": "bundled://zuena-link-shot-claro.png",
-          "caption": "Panel claro de la versión 0.1.0"
+          "caption": "Panel claro de la versión 0.1.1"
         },
         {
           "src": "bundled://zuena-link-shot-oscuro.png",
-          "caption": "Panel oscuro de la versión 0.1.0"
+          "caption": "Panel oscuro de la versión 0.1.1"
         }
       ],
       "specs": [
@@ -424,7 +424,7 @@
         ],
         [
           "Hacia OBS",
-          "Bloque del DAW + colchón de 5, 10 o 25 ms"
+          "Bloque del DAW + colchón de 5, 10 o 25 ms, que crece solo si el DAW se traba"
         ],
         [
           "Salida",
@@ -444,6 +444,15 @@
         ]
       ],
       "changelog": [
+        {
+          "version": "0.1.1",
+          "date": "2026-11-29",
+          "items": [
+            "OBS sin cortes aunque el DAW entregue el audio a ráfagas (procesamiento anticipado) o se trabe: el colchón crece lo justo y después vuelve a bajar.",
+            "Con un DAW regular la latencia sigue siendo exactamente la elegida.",
+            "Lo mismo para la salida a un dispositivo de Windows."
+          ]
+        },
         {
           "version": "0.1.0",
           "date": "2026-11-28",
