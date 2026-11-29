@@ -170,6 +170,10 @@ void LinkReceiver::run()
             status_.sourceRate = rate;
             status_.latencyMs = live ? latency : 0.0;
             status_.cuts = baseCuts + st.cuts;
+            status_.underruns = st.underruns;
+            status_.overflows = st.overflows;
+            status_.skips = st.skips;
+            status_.extraMs = live ? st.extraMs : 0.0;
         }
 
         if (timer != nullptr)

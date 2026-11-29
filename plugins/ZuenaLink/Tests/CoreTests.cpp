@@ -157,6 +157,79 @@ struct Simulation
         finalPpm = ppmCount > 0 ? ppmSum / ppmCount : 0;
     }
 };
+
+/**
+ * Fuente irregular con tiempos explícitos: el DAW produce un bloque por período, pero los entrega de a
+ * `burst` juntos (procesamiento anticipado) y puede trabarse `stallMs` a partir de `stallAt` (repitiendo cada
+ * `stallEvery` segundos hasta `stallUntil`). El destino pide cada `pullFrames` a su reloj y, como el receptor
+ * real, primero toma lo que llegó y después pide.
+ */
+struct Arrivals
+{
+    double inRate = 48000, outRate = 48000, targetMs = 5, seconds = 60;
+    std::uint32_t block = 256, pullFrames = 96, burst = 1;
+    double stallAt = -1, stallMs = 0, stallEvery = 0, stallUntil = 1e9;
+    double warmup = 2; // los cortes después de esto no deberían existir
+    ClockBridge bridge;
+    std::uint32_t cutsAfterWarmup = 0;
+    double maxExtraMs = 0;
+    std::vector<float> tail; // los últimos 2 s de salida
+
+    /** Cuándo llega (en segundos) el bloque k. */
+    double arrival(std::uint64_t k) const
+    {
+        const double period = block / inRate;
+        double t = (static_cast<double>(k / burst) * burst + burst) * period; // al terminar su grupo
+        if (stallAt >= 0 && stallMs > 0)
+        {
+            // Si cae dentro de una traba, llega cuando la traba termina.
+            for (double s = stallAt; s <= stallUntil && s <= t; s += (stallEvery > 0 ? stallEvery : 1e9))
+                if (t >= s && t < s + stallMs / 1000.0)
+                    t = s + stallMs / 1000.0;
+        }
+        return t;
+    }
+
+    void run()
+    {
+        bridge.prepare({inRate, outRate, targetMs, 600, 1000.0 * block / inRate});
+        std::vector<float> in(block * 2), out(pullFrames * 2);
+        double phase = 0;
+        std::uint64_t next = 0;
+        const auto pulls = static_cast<std::size_t>(seconds * outRate / pullFrames);
+        std::uint32_t cutsAtWarmup = 0;
+        bool warm = false;
+        for (std::size_t p = 0; p < pulls; ++p)
+        {
+            const double now = static_cast<double>(p + 1) * pullFrames / outRate;
+            while (arrival(next) <= now)
+            {
+                for (std::uint32_t i = 0; i < block; ++i)
+                {
+                    const float v = static_cast<float>(0.5 * std::sin(phase));
+                    in[2 * i] = v;
+                    in[2 * i + 1] = -v;
+                    phase += 2 * kPi * 997 / inRate;
+                }
+                bridge.push(in);
+                ++next;
+            }
+            bridge.pull(out);
+            for (const float v : out)
+                REQUIRE(std::isfinite(v));
+            const auto st = bridge.stats();
+            maxExtraMs = std::max(maxExtraMs, st.extraMs);
+            if (!warm && now >= warmup)
+            {
+                warm = true;
+                cutsAtWarmup = st.cuts;
+            }
+            if (now > seconds - 2)
+                tail.insert(tail.end(), out.begin(), out.end());
+        }
+        cutsAfterWarmup = bridge.stats().cuts - cutsAtWarmup;
+    }
+};
 } // namespace
 
 TEST_CASE("Anillo: lo escrito se lee igual, también al dar la vuelta")
@@ -296,6 +369,9 @@ TEST_CASE("Puente de relojes: ±200 ppm durante 10 minutos, sin cortes y con el 
         CHECK(st.cuts == 0);
         CHECK(st.drops == 0);
         CHECK(s.maxFillErrorMs < 1.0);
+        // Una fuente regular no agrega margen: la latencia es exactamente la elegida.
+        CHECK(st.extraMs == 0);
+        CHECK(st.adaptations == 0);
         // La corrección converge a la deriva real (el destino tiene que consumir esa diferencia).
         CHECK(std::abs(s.finalPpm - drift) < 15);
     }
@@ -330,6 +406,89 @@ TEST_CASE("Puente de relojes: 44,1 kHz → 48 kHz y 48 kHz → 44,1 kHz conserva
         INFO(in << " → " << out << ": residuo " << db << " dB");
         CHECK(db < -95);
     }
+}
+
+TEST_CASE("Puente de relojes: «Mínimo» con un DAW que entrega de a 4 bloques se adapta y no vuelve a cortar")
+{
+    // Procesamiento anticipado (p. ej. Reaper): 4 bloques de 256 a 44,1 kHz juntos cada 23 ms; OBS a 48 kHz
+    // pide cada 2 ms. Con un margen fijo de 5 ms se quedaría sin audio en cada ráfaga.
+    Arrivals a;
+    a.inRate = 44100;
+    a.burst = 4;
+    a.run();
+    const auto st = a.bridge.stats();
+    INFO("cortes " << st.cuts << " (huecos " << st.underruns << ", desbordes " << st.overflows << ", saltos " << st.skips
+                   << "), margen extra " << st.extraMs << " ms, adaptaciones " << st.adaptations);
+    CHECK(st.cuts <= 1);              // a lo sumo la primera ráfaga, antes de conocer el patrón
+    CHECK(a.cutsAfterWarmup == 0);    // después, ninguno en un minuto
+    CHECK(st.overflows == 0);
+    CHECK(st.skips == 0);
+    // Las ráfagas son regulares: el colchón cubre la ráfaga entera, pero no hace falta margen por irregularidad.
+    CHECK(st.extraMs < 3);
+    CHECK(st.fillMs < 5 + 23.3 + 2 + 2); // como mucho margen + una ráfaga + núcleo del filtro + un pedido
+    const double db = residualDb(a.tail, 0, 48000, 997, 48000);
+    INFO("residuo " << db << " dB");
+    CHECK(db < -90); // adaptarse no ensucia la señal
+}
+
+TEST_CASE("Puente de relojes: una traba aislada sube el margen, no se repite el corte y después se devuelve")
+{
+    Arrivals a;
+    a.stallAt = 5;
+    a.stallMs = 25; // el DAW (o el equipo) se traba 25 ms una sola vez
+    a.seconds = 120;
+    a.warmup = 6;
+    a.run();
+    const auto st = a.bridge.stats();
+    INFO("cortes " << st.cuts << ", máximo extra " << a.maxExtraMs << " ms, extra final " << st.extraMs << " ms");
+    CHECK(st.cuts <= 1);
+    CHECK(a.cutsAfterWarmup == 0);
+    CHECK(a.maxExtraMs > 10);  // aprendió la demora
+    CHECK(st.extraMs < 1.0);   // y sin repetirse, en dos minutos volvió al margen elegido
+}
+
+TEST_CASE("Puente de relojes: trabas que se repiten sostienen el margen y no cortan más")
+{
+    Arrivals a;
+    a.stallAt = 3;
+    a.stallMs = 15;
+    a.stallEvery = 4; // cada 4 s, durante todo el minuto
+    a.warmup = 4;
+    a.run();
+    const auto st = a.bridge.stats();
+    INFO("cortes " << st.cuts << ", extra " << st.extraMs << " ms");
+    CHECK(st.cuts <= 1);
+    CHECK(a.cutsAfterWarmup == 0);
+    CHECK(st.extraMs > 4); // el patrón se repite: el margen no se devuelve
+}
+
+TEST_CASE("Puente de relojes: una pausa de la fuente no se toma como demora")
+{
+    ClockBridge b;
+    b.prepare({48000, 48000, 5, 500, 512 / 48.0});
+    std::vector<float> in(512 * 2, 0.25f), out(96 * 2);
+    double owed = 0;
+    const auto play = [&](int pulls)
+    {
+        for (int p = 0; p < pulls; ++p)
+        {
+            owed += 96;
+            while (owed >= 512)
+            {
+                b.push(in);
+                owed -= 512;
+            }
+            b.pull(out);
+        }
+    };
+    play(1000);
+    b.setInputActive(false); // el DAW frenó la reproducción a propósito
+    for (int p = 0; p < 2000; ++p)
+        b.pull(out);
+    b.setInputActive(true);
+    play(1000);
+    CHECK(b.stats().extraMs == 0);
+    CHECK(b.stats().cuts == 0);
 }
 
 TEST_CASE("Puente de relojes: un hueco real se cuenta y suena como fundido, no como clic")

@@ -40,6 +40,9 @@ class LinkReceiver
         std::uint32_t sourceRate = 0;
         double latencyMs = 0;
         std::uint32_t cuts = 0;
+        // De qué fueron los cortes (de la conexión actual) y cuánto margen agregó la irregularidad del DAW.
+        std::uint32_t underruns = 0, overflows = 0, skips = 0;
+        double extraMs = 0;
     };
 
     /** Recibe cuadros intercalados L/R a `outputRate`, con la marca de tiempo del primer cuadro. */

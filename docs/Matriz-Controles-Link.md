@@ -47,5 +47,15 @@ actualizado: 2026-11-28
 | Dispositivo | Apagado · Elegí una salida · «X» no está conectada · Abriendo · kHz · ms · modo · cortes · error de Windows y «Reintentando…» · consejo de qué elegir en OBS o Streamlabs | `WasapiOutput::Status` + `DeviceRoutes` |
 | Grabar WAV | Listo para grabar · Grabando · tiempo · tamaño · Último archivo · errores (disco lleno, carpeta) · picos recortados | `Recorder::Status` |
 
+## Fuente de OBS · colchón
+
+| Opción | Margen elegido | Qué hace con un DAW irregular (EB-54) |
+|---|---|---|
+| Mínimo | 5 ms además del bloque del DAW | Si el DAW entrega a ráfagas (procesamiento anticipado), el colchón cubre la ráfaga entera sin margen extra. Si el DAW o el equipo se traban, agrega lo que duró la traba más 1 ms (tope 40 ms); sin trabas, cada 10 s devuelve un cuarto. Nunca baja del margen elegido; con un DAW regular agrega 0 ms |
+| Normal | 10 ms | Igual |
+| Seguro | 25 ms | Igual |
+
+Los cortes se cuentan por tipo (hueco, desborde, salto) en el puente de relojes y en el estado del receptor. Lo mismo aplica a la salida a un dispositivo, que usa el mismo puente.
+
 > [!check] Cobertura
 > 5 / 5 parámetros y 6 / 6 ajustes con control visible y acción comprobada. Textos con tildes verificados por `tools/check-ui-text.mjs` (`EB-14`).

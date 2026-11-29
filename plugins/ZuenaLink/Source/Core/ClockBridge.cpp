@@ -93,7 +93,44 @@ void ClockBridge::reset() noexcept
     pendingCut_ = false;
     silentOutput_ = 0;
     state_ = State::buffering;
-    cuts_ = drops_ = 0;
+    cuts_ = drops_ = underruns_ = overflows_ = skips_ = adaptations_ = 0;
+    extraFrames_ = 0;
+    maxExtraFrames_ = config_.inputRate * kMaxExtraMs / 1000.0;
+    gapMax_ = periodAvg_ = blockFrames_;
+    gapWindow_ = 0;
+    haveAvg_ = false;
+    sincePush_ = lastPull_ = windowOut_ = 0;
+    havePushed_ = false;
+}
+
+void ClockBridge::updateExtra() noexcept
+{
+    // La espera más larga menos la típica es la irregularidad; el margen elegido ya cubre esa cantidad.
+    // Las esperas se miden de a pedidos: entre la más larga y la típica puede haber un pedido de redondeo
+    // que no es irregularidad de la fuente.
+    const double safety = config_.inputRate * kSafetyMs / 1000.0;
+    const double resolution = static_cast<double>(lastPull_) * nominal_;
+    const double before = extraFrames_;
+    extraFrames_ = std::clamp(gapMax_ - periodAvg_ - resolution + safety - targetFrames_, 0.0, maxExtraFrames_);
+    if (extraFrames_ > before + config_.inputRate * 0.0005) // más de medio milisegundo
+        ++adaptations_;
+}
+
+void ClockBridge::noteArrival() noexcept
+{
+    // Cuánto pasó desde la llegada anterior, en cuadros de entrada, medido con el reloj del destino (los
+    // pedidos). Se cuenta en pedidos enteros: puede pasarse hasta un pedido, nunca quedarse corto, y es lo que
+    // el colchón tiene que aguantar hasta la próxima llegada (quedarse corto acá cortaba en cada ráfaga).
+    const double gap = static_cast<double>(sincePush_) * nominal_;
+    if (gap <= 0)
+        return; // varios bloques en el mismo instante: son la misma llegada
+    if (gap * 1000.0 / config_.inputRate > kIgnoreGapMs)
+        return; // la fuente se detuvo (pausa, DAW trabado): no es irregularidad de entrega
+    periodAvg_ = haveAvg_ ? periodAvg_ + 0.05 * (gap - periodAvg_) : gap;
+    haveAvg_ = true;
+    gapWindow_ = std::max(gapWindow_, gap);
+    gapMax_ = std::max(gapMax_, gap);
+    updateExtra();
 }
 
 double ClockBridge::fillFrames() const noexcept
@@ -117,13 +154,20 @@ void ClockBridge::push(std::span<const float> interleaved) noexcept
     if (!prepared())
         return;
     std::size_t frames = interleaved.size() / 2;
+    if (frames == 0)
+        return;
+    // Llegada de un bloque: con la fuente en vivo se mide cuánto tardó (la primera vez no hay referencia).
+    if (havePushed_ && inputActive_)
+        noteArrival();
+    havePushed_ = true;
+    sincePush_ = 0;
     const float *src = interleaved.data();
     if (count_ + frames > capacity_)
         compact();
     if (count_ + frames > capacity_)
     {
         // El destino dejó de pedir (o la fuente mandó una ráfaga enorme): se conserva lo más nuevo.
-        const auto keep = std::min(frames, static_cast<std::size_t>(targetFrames_ + blockFrames_) + kHalfTaps);
+        const auto keep = std::min(frames, static_cast<std::size_t>(target() + amplitude()) + kHalfTaps);
         src += (frames - keep) * 2;
         frames = keep;
         std::fill(buffer_.begin(), buffer_.begin() + kHalfTaps * 2, 0.0f);
@@ -133,6 +177,7 @@ void ClockBridge::push(std::span<const float> interleaved) noexcept
         if (state_ == State::running)
         {
             ++cuts_;
+            ++overflows_;
             gain_ = 0;
             fadingIn_ = true;
         }
@@ -159,7 +204,7 @@ void ClockBridge::control(std::uint32_t frames) noexcept
     if (state_ != State::running)
         return;
     const double dt = frames / config_.outputRate;
-    const double error = (windowMin_ - (targetFrames_ + kHalfTaps)) / config_.inputRate; // segundos
+    const double error = (windowMin_ - (target() + kHalfTaps)) / config_.inputRate; // segundos
     if (!haveError_)
     {
         smoothedError_ = smoothedError2_ = error;
@@ -216,9 +261,24 @@ void ClockBridge::pull(std::span<float> out) noexcept
         std::fill(out.begin(), out.end(), 0.0f);
         return;
     }
+    // Reloj del destino para medir las llegadas; con la fuente en pausa no se cuenta espera.
+    sincePush_ = inputActive_ ? sincePush_ + frames : 0;
+    lastPull_ = frames;
+    // Devolución lenta del margen: tras una ventana sin demoras grandes, baja un poco (nunca del elegido).
+    windowOut_ += frames;
+    if (windowOut_ >= static_cast<std::uint64_t>(config_.outputRate * kReleaseWindowS))
+    {
+        // La espera más larga vista baja hacia la de esta ventana (nunca por debajo de un bloque).
+        const double excess = gapMax_ - std::max(blockFrames_, periodAvg_);
+        const double step = std::max(config_.inputRate * kReleaseStepMs / 1000.0, excess * kReleaseFraction);
+        gapMax_ = std::max({blockFrames_, gapWindow_, gapMax_ - step});
+        gapWindow_ = 0;
+        windowOut_ = 0;
+        updateExtra();
+    }
     if (state_ == State::buffering)
     {
-        const double start = targetFrames_ + kHalfTaps + std::max(blockFrames_, frames * nominal_);
+        const double start = target() + kHalfTaps + std::max(amplitude(), frames * nominal_);
         if (fillFrames() >= start)
         {
             // Arranca con el colchón justo (después de este pedido queda el margen): lo que sobre se salta.
@@ -227,7 +287,10 @@ void ClockBridge::pull(std::span<float> out) noexcept
                 pos_ += std::floor(excess);
             compact();
             if (pendingCut_ && inputActive_ && silentOutput_ < static_cast<std::uint64_t>(config_.outputRate))
+            {
                 ++cuts_;
+                ++underruns_;
+            }
             pendingCut_ = false;
             state_ = State::running;
             gain_ = 0;
@@ -251,7 +314,7 @@ void ClockBridge::pull(std::span<float> out) noexcept
     if (possible >= frames)
     {
         render(out.data(), frames, step);
-        if (fillFrames() > maxFrames_)
+        if (fillFrames() > maxFrames_ + 3 * (amplitude() - blockFrames_) + 2 * extraFrames_)
         {
             // Sobra colchón (la fuente se adelantó de golpe): fundido de salida, salto y fundido de entrada.
             const auto f = std::min<std::uint32_t>(frames, static_cast<std::uint32_t>(fadeOut_));
@@ -262,7 +325,7 @@ void ClockBridge::pull(std::span<float> out) noexcept
                 out[2 * idx] *= g;
                 out[2 * idx + 1] *= g;
             }
-            pos_ += std::floor(fillFrames() - (targetFrames_ + blockFrames_ + kHalfTaps));
+            pos_ += std::floor(fillFrames() - (target() + amplitude() + kHalfTaps));
             gain_ = 0;
             windowMin_ = 1e300;
             fadingIn_ = true;
@@ -270,6 +333,7 @@ void ClockBridge::pull(std::span<float> out) noexcept
             integral_ = 0;
             ++drops_;
             ++cuts_;
+            ++skips_;
         }
     }
     else
@@ -303,6 +367,11 @@ ClockBridge::Stats ClockBridge::stats() const noexcept
     s.ratioPpm = adjust_ * 1e6;
     s.cuts = cuts_;
     s.drops = drops_;
+    s.underruns = underruns_;
+    s.overflows = overflows_;
+    s.skips = skips_;
+    s.extraMs = extraFrames_ * 1000.0 / config_.inputRate;
+    s.adaptations = adaptations_;
     return s;
 }
 } // namespace zlink
