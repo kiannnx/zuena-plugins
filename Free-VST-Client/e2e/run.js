@@ -58,7 +58,7 @@ async function step(name, fn) {
     await step('arranca y carga catálogo demo', async () => {
       await win.waitForSelector('.tile', { timeout: 15000 });
       assert.equal(await win.locator('.tile').count(), 5);
-      await win.locator('.hero__inner:not(.is-leaving) .hero__title', { hasText: 'VoxTransit' }).waitFor({ timeout: 10000 });
+      await win.locator('.hero__inner:not(.is-leaving) .hero__title', { hasText: 'Demo Vocal' }).waitFor({ timeout: 10000 });
       assert.equal(await win.locator('#demo-badge').isVisible(), true);
       await win.waitForTimeout(1200);
       const box = await win.locator('.scene.is-active .device').boundingBox();
@@ -75,7 +75,7 @@ async function step(name, fn) {
 
     await step('Destacado: Ver detalles y clic en dispositivo abren la ficha', async () => {
       await heroBtn('Ver detalles').click();
-      await win.locator('#sheet.is-open .sheet__name', { hasText: 'VoxTransit' }).waitFor();
+      await win.locator('#sheet.is-open .sheet__name', { hasText: 'Demo Vocal' }).waitFor();
       await win.keyboard.press('Escape');
       await win.locator('#sheet').waitFor({ state: 'hidden' });
       await win.locator('.scene.is-active .device').click({ force: true }); // flota en bucle: nunca "estable"
@@ -93,15 +93,15 @@ async function step(name, fn) {
       await items.first().waitFor();
       // Orden: más reciente primero; sin fecha al final (el próximo lanzamiento, último).
       assert.deepEqual(await items.evaluateAll((els) => els.map((e) => e.dataset.key)),
-        ['demo-air-riser@1.0.0', 'demo-tape-stop@1.0.0', 'demo-dub-echo@1.0.0', 'demo-corrupto@1.0.0', 'voxtransit@0.1.0']);
+        ['demo-air-riser@1.0.0', 'demo-tape-stop@1.0.0', 'demo-dub-echo@1.0.0', 'demo-corrupto@1.0.0', 'demo-vocal@0.1.0']);
       assert.deepEqual(await rail.locator('.news__kind').allTextContents(), ['Nuevo plugin', 'Actualización', 'Nuevo plugin', 'Nuevo plugin', 'Próximamente']);
       assert.deepEqual((await rail.locator('.news__when').allTextContents()).slice(0, 3), ['hace 2 días', 'hace 5 días', 'hace 3 semanas']);
-      // VoxTransit (la elección del catálogo) se está viendo: deja de contar. Quedan 4 sin ver.
-      await rail.locator('.news__item.is-selected[data-key="voxtransit@0.1.0"]:not(.is-unseen)').waitFor();
+      // Demo Vocal (la elección del catálogo) se está viendo: deja de contar. Quedan 4 sin ver.
+      await rail.locator('.news__item.is-selected[data-key="demo-vocal@0.1.0"]:not(.is-unseen)').waitFor();
       await win.waitForFunction(() => document.querySelector('.tile[data-section="featured"] .tile__count')?.textContent === '4');
       assert.equal(await rail.locator('.news__count').textContent(), '4 sin ver');
       assert.equal(await rail.locator('.news__dot').count(), 4);
-      assert.match(await eyebrow(), /^Próximamente · Transiciones vocales$/);
+      assert.match(await eyebrow(), /^Próximamente · Paquete de prueba$/);
       // Elegir una actualización: el panel muestra el plugin, la versión, cuándo salió y qué cambia.
       await items.nth(1).click();
       await title('Demo Tape Stop');
@@ -128,6 +128,16 @@ async function step(name, fn) {
       await win.mouse.wheel(0, 600);
       await win.waitForFunction(() => document.querySelector('.scene.is-active .news__list').scrollLeft > 0);
       await win.waitForFunction(() => document.querySelector('.scene.is-active .news__list').classList.contains('has-left'));
+      // Flechas del encabezado: «Anteriores» vuelve al principio y se apaga; «Más novedades» vuelve a desplazar.
+      const arrow = (dir) => `.scene.is-active .news__arrow[data-dir="${dir}"]`;
+      await win.waitForFunction((s) => !document.querySelector(s).disabled, arrow(-1));
+      await win.locator(arrow(-1)).click();
+      await win.waitForFunction(() => document.querySelector('.scene.is-active .news__list').scrollLeft <= 2);
+      await win.waitForFunction((s) => document.querySelector(s).disabled, arrow(-1));
+      await win.locator(arrow(1)).click();
+      await win.waitForFunction(() => document.querySelector('.scene.is-active .news__list').scrollLeft > 0);
+      await win.waitForFunction((s) => !document.querySelector(s).disabled, arrow(-1));
+      await win.waitForTimeout(500);
       await shot('01b-destacado-novedades');
       // Lo visto queda guardado: al salir y volver, la elección y los vistos se mantienen.
       await tile('catalog').click();
@@ -135,10 +145,10 @@ async function step(name, fn) {
       await title('Demo Dub Echo');
       assert.equal(await badge(), '2');
       const saved = JSON.parse(await fs.readFile(path.join(userData, 'settings-demo.json'), 'utf8'));
-      assert.deepEqual(saved.newsSeen, { voxtransit: '0.1.0', 'demo-tape-stop': '1.0.0', 'demo-dub-echo': '1.0.0' });
+      assert.deepEqual(saved.newsSeen, { 'demo-vocal': '0.1.0', 'demo-tape-stop': '1.0.0', 'demo-dub-echo': '1.0.0' });
       // Se vuelve a la elección del catálogo para los pasos siguientes.
-      await rail.locator('.news__item[data-key="voxtransit@0.1.0"]').click();
-      await title('VoxTransit');
+      await rail.locator('.news__item[data-key="demo-vocal@0.1.0"]').click();
+      await title('Demo Vocal');
     });
 
     await step('Catálogo: muro, filtros y navegación', async () => {

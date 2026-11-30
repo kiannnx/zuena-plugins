@@ -96,7 +96,7 @@ const path = require('node:path');
     await win.screenshot({ path: path.join(__dirname, 'shots', '14-destacado-eq.png') });
     await win.locator('.tile[data-section="catalog"]').click();
     const kinds = await win.locator('.pcard .pcard__art').evaluateAll((els) => Object.fromEntries(els.map((e) => [e.closest('.pcard').dataset.id, e.dataset.kind])));
-    for (const [id, kind] of Object.entries({ 'zuena-eq': 'eq', 'zuena-luma': 'compressor', voxtransit: 'voice' })) {
+    for (const [id, kind] of Object.entries({ 'zuena-eq': 'eq', 'zuena-luma': 'compressor' })) {
       if (id in kinds) assert.equal(kinds[id], kind, `visual de ${id}`);
     }
     assert.ok(await win.locator('.pcard .vz').count() >= 2, 'miniaturas dibujadas');

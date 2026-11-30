@@ -32,7 +32,10 @@
     "yauzl": "^3.4.0"
   },
   "zuena": {
-    "unreleased": [],
+    "unreleased": [
+      "Novedades en Destacado con un diseño nuevo, más limpio, y flechas para recorrerlas.",
+      "VoxTransit deja de figurar como próximo: no está en desarrollo."
+    ],
     "releaseNotes": [
       "Destacado muestra las novedades: plugins nuevos, actualizaciones y lo que viene, con qué cambia en cada versión.",
       "«Reiniciar y actualizar» instala la versión nueva y, si algo falla, te dice por qué y te deja reintentar sin volver a descargar.",

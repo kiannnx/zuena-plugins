@@ -545,27 +545,34 @@ function renderNewsRail(slot) {
   const sig = JSON.stringify([sel?.key, unseen, items.map((i) => [i.key, i.unseen, i.when, i.mine?.state])]);
   if (rail?.dataset.sig === sig) return;
   const focused = document.activeElement?.closest?.('.news__item')?.dataset.key;
+  // Índice editorial: una línea por novedad (la elegida en tinta), número, tipo, nombre y cuándo salió.
   const next = frag(html`<section class="news" aria-label="Novedades">
-    <div class="news__head"><span class="news__title">Novedades</span><span class="news__count">${unseen ? `${unseen} sin ver` : 'Todo visto'}</span></div>
-    <div class="news__list" role="list">${items.map((i) => {
-      const p = pluginById(i.id);
+    <div class="news__head">
+      <div class="news__heading"><span class="news__title">Novedades</span><span class="news__count">${unseen ? `${unseen} sin ver` : 'Todo visto'}</span></div>
+      <div class="news__nav">
+        <button class="news__arrow" data-dir="-1" title="Anteriores" aria-label="Novedades anteriores">${ui.chevronL()}</button>
+        <button class="news__arrow" data-dir="1" title="Más novedades" aria-label="Más novedades">${ui.chevronR()}</button>
+      </div>
+    </div>
+    <div class="news__list" role="list">${items.map((i, n) => {
       const label = i.mine?.state === 'update' ? 'Para actualizar' : NEWS_KIND[i.kind];
       return `<div role="listitem"><button class="news__item${i.key === sel?.key ? ' is-selected' : ''}${i.unseen ? ' is-unseen' : ''}" data-key="${esc(i.key)}" aria-pressed="${i.key === sel?.key}"
         aria-label="${esc(`${NEWS_KIND[i.kind]}: ${i.name} v${i.version}${i.when ? `, ${i.when}` : ''}${i.unseen ? ', sin ver' : ''}`)}">
-        <span class="news__icon">${pluginIcon[p?.icon ?? 'wave']()}</span>
-        <span class="news__text"><span class="news__kind news__kind--${i.mine?.state === 'update' ? 'mine' : i.kind}">${esc(label)}</span>
-          <span class="news__name">${esc(i.name)} <span class="news__ver">v${esc(i.version)}</span></span>
-          <span class="news__when">${esc(i.when || (i.kind === 'soon' ? 'En preparación' : 'Versión actual'))}</span></span>
-        ${i.unseen ? '<span class="news__dot" aria-hidden="true"></span>' : ''}
+        <span class="news__top"><span class="news__index" aria-hidden="true">${String(n + 1).padStart(2, '0')}</span>
+          <span class="news__kind news__kind--${i.mine?.state === 'update' ? 'mine' : i.kind}">${esc(label)}</span>
+          ${i.unseen ? '<span class="news__dot" aria-hidden="true"></span>' : ''}</span>
+        <span class="news__name">${esc(i.name)}</span>
+        <span class="news__meta"><span class="news__ver">v${esc(i.version)}</span> · <span class="news__when">${esc(i.when || (i.kind === 'soon' ? 'En preparación' : 'Versión actual'))}</span></span>
       </button></div>`;
     }).join('')}</div>
   </section>`);
   next.dataset.sig = sig;
   const list = $('.news__list', next);
-  for (const b of $$('.news__item', next)) {
-    const accent = pluginById(b.dataset.key.slice(0, b.dataset.key.lastIndexOf('@')))?.accent;
-    if (accent) setAccent(b, accent);
-    b.addEventListener('click', () => selectNews(b.dataset.key));
+  const arrows = $$('.news__arrow', next);
+  for (const b of $$('.news__item', next)) b.addEventListener('click', () => selectNews(b.dataset.key));
+  // Flechas del encabezado: desplazan el riel casi una página (sin cambiar la elegida).
+  for (const a of arrows) {
+    a.addEventListener('click', () => list.scrollBy({ left: Number(a.dataset.dir) * list.clientWidth * 0.8, behavior: reducedMotion() ? 'auto' : 'smooth' }));
   }
   // Flechas dentro del riel: pasan de una novedad a otra (sin cambiar de sección).
   list.addEventListener('keydown', (e) => {
@@ -578,10 +585,15 @@ function renderNewsRail(slot) {
     selectNews(key);
     $(`.news__item[data-key="${CSS.escape(key)}"]`)?.focus({ preventScroll: true });
   });
-  // Rueda vertical del mouse → desplazamiento horizontal del riel; los bordes avisan si hay más.
+  // Rueda vertical del mouse → desplazamiento horizontal del riel; los bordes y las flechas avisan si hay más.
   const edges = () => {
-    list.classList.toggle('has-left', list.scrollLeft > 2);
-    list.classList.toggle('has-right', list.scrollLeft + list.clientWidth < list.scrollWidth - 2);
+    const left = list.scrollLeft > 2;
+    const right = list.scrollLeft + list.clientWidth < list.scrollWidth - 2;
+    list.classList.toggle('has-left', left);
+    list.classList.toggle('has-right', right);
+    arrows[0].disabled = !left;
+    arrows[1].disabled = !right;
+    $('.news__nav', next).hidden = !left && !right;
   };
   list.addEventListener('scroll', edges, { passive: true });
   list.addEventListener('wheel', (e) => {

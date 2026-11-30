@@ -326,26 +326,6 @@
       }
     },
     {
-      "id": "voxtransit",
-      "name": "VoxTransit",
-      "status": "coming-soon",
-      "version": "0.1.0",
-      "category": "Transiciones vocales",
-      "icon": "mic",
-      "accent": [
-        "#ffb3e1",
-        "#b9a8ff"
-      ],
-      "bundle": "VoxTransit.vst3",
-      "tagline": "Transiciones vocales sincronizadas al BPM",
-      "description": "Capturá una voz desde tu pista y convertila en entradas y salidas: risers, reverse swells, tape stops y dub throws. 30 presets, render sincronizado al tempo y arrastre directo del .wav a tu DAW.",
-      "tags": [
-        "Voz",
-        "Transiciones",
-        "Drag & Drop"
-      ]
-    },
-    {
       "id": "zuena-link",
       "name": "ZUENA Link",
       "version": "0.1.1",

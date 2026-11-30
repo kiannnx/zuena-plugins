@@ -59,12 +59,12 @@ function buildDemo(base) {
       changelog: [{ version: '1.0.0', date: daysAgo(20), items: ['Primera versión del eco dub de prueba.'] }] },
   ];
   const plugins = [{
-    id: 'voxtransit', name: 'VoxTransit', status: 'coming-soon', version: '0.1.0', icon: 'mic',
-    accent: ['#5ff0ff', '#b9a8ff'], category: 'Transiciones vocales', bundle: 'VoxTransit.vst3',
-    tagline: 'Transiciones vocales sincronizadas al BPM',
-    description: 'Capturá una voz desde tu pista y convertila en entradas y salidas: risers, reverse swells, tape stops y dub throws. Arrastrá el resultado directo a tu DAW.',
-    tags: ['Voz', 'Transiciones', 'Drag & Drop'],
-    changelog: [{ version: '0.1.0', items: ['Captura de la voz desde la pista.', 'Risers, reverse swells, tape stops y dub throws al BPM.'] }],
+    id: 'demo-vocal', name: 'Demo Vocal', status: 'coming-soon', version: '0.1.0', icon: 'mic',
+    accent: ['#5ff0ff', '#b9a8ff'], category: 'Paquete de prueba',
+    tagline: 'Paquete de prueba · anuncio de un plugin próximo',
+    description: 'Anuncio de PRUEBA servido por el modo demo. Sirve para comprobar «Avisarme cuando salga» y cómo se ve un plugin que todavía no se puede descargar.',
+    tags: ['Prueba', 'Próximamente'],
+    changelog: [{ version: '0.1.0', items: ['Anuncio de prueba.'] }],
   }];
   defs.forEach((d, i) => {
     const zip = demoPackage(d.name, '1.0.0', d.mb);
@@ -87,7 +87,7 @@ function buildDemo(base) {
     description: 'Este paquete se publica con un SHA-256 incorrecto a propósito. El launcher debe rechazarlo y no instalar nada.',
     downloads: { win32: { url: `${base}/pkg/demo-corrupto.zip`, sha256: '0'.repeat(64), size: broken.length }, darwin: { url: `${base}/pkg/demo-corrupto.zip`, sha256: '0'.repeat(64), size: broken.length } },
   });
-  files.set('/catalog.json', Buffer.from(JSON.stringify({ schema: 1, updated: new Date().toISOString(), featured: 'voxtransit', plugins })));
+  files.set('/catalog.json', Buffer.from(JSON.stringify({ schema: 1, updated: new Date().toISOString(), featured: 'demo-vocal', plugins })));
   return files;
 }
 
