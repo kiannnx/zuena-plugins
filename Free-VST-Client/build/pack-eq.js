@@ -23,6 +23,7 @@ const products = {
   // ZUENA Link lleva además la fuente de OBS: obs-studio/zuena-link/bin/64bit/zuena-link.dll (el launcher
   // la instala en %ProgramData%\obs-studio\plugins).
   'zuena-link': { target: 'ZuenaLink', name: 'ZUENA Link', obsModule: 'zuena-link' },
+  'zuena-sirena': { target: 'ZuenaSirena', name: 'ZUENA Sirena' },
 };
 
 /** El nombre de target procede de la lista cerrada de productos. */

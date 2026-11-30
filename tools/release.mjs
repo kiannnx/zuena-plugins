@@ -35,6 +35,16 @@ const writePkg = (pkg) => writeFileSync(PKG, `${JSON.stringify(pkg, null, 2)}\n`
 const today = () => new Date().toISOString().slice(0, 10);
 
 /** Versión siguiente: fix sube el último número; grande sube el del medio y reinicia el último. */
+/**
+ * Cambios que impiden preparar una versión: los modificados sin commitear. Los archivos sin seguimiento
+ * (`??`, p. ej. trabajo de otra sesión) no entran ni al commit ni a la exportación (usa `git ls-files`),
+ * así que no cambian lo que prueba el CI. package.json e historial son los que escribe `preparar`.
+ */
+export function blockingChanges(porcelain) {
+  return porcelain.split(/\r?\n/)
+    .filter((l) => l && !l.startsWith('??') && !/Free-VST-Client\/(package\.json|CHANGELOG\.md)$/.test(l));
+}
+
 export function nextVersion(version, kind) {
   const m = /^(\d+)\.(\d+)\.(\d+)$/.exec(version);
   if (!m) throw new Error(`Versión inválida: ${version}`);
@@ -134,8 +144,7 @@ async function cmdPreparar(kind) {
   const published = await publishedVersion();
   if (published && compare(version, published) <= 0) fail(`La v${version} no es mayor que la publicada (v${published}).`);
   // Solo entran package.json e historial: cualquier otro cambio del launcher tiene que estar commiteado.
-  const dirty = run('git', ['status', '--porcelain', '--', 'Free-VST-Client', 'tools', '.github'], { cwd: ROOT })
-    .split(/\r?\n/).filter((l) => l && !/Free-VST-Client\/(package\.json|CHANGELOG\.md)$/.test(l));
+  const dirty = blockingChanges(run('git', ['status', '--porcelain', '--', 'Free-VST-Client', 'tools', '.github'], { cwd: ROOT }));
   if (dirty.length) fail(`Hay cambios sin commitear en el launcher:\n${dirty.join('\n')}`);
   pkg.version = version;
   pkg.zuena.releaseNotes = notes;

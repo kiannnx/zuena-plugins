@@ -46,6 +46,7 @@
 | **ZUENA EQ** | Ecualizador dinámico de 24 bandas con fase natural 2×, analizador de espectro y ficha por banda |
 | **ZUENA Luma** | Compresor óptico con modelos Clásico y Precisión, ganancia automática y curva en pantalla |
 | **ZUENA Link** | Manda una pista a OBS (con su propia fuente para OBS, sin cable virtual), a una salida de Windows y a un WAV, con la deriva de reloj corregida |
+| **ZUENA Sirena** | Afinación vocal en tiempo real: escala o notas MIDI, de robótica a natural, con formantes preservados (PSOLA) y modo Directo de baja latencia |
 | **ZUENA Plugins** (launcher) | Instala y actualiza los plugins, con catálogo en línea y avisos de versiones nuevas |
 
 <table>
@@ -141,8 +142,8 @@ Para quien quiera saber exactamente cómo funciona antes de instalarlo.
 
 **Pruebas**
 
-- Motor: pruebas Catch2 del EQ y de Luma, y del núcleo y la capa Windows de Link.
-- Interfaz: auditorías automáticas que recorren cada control del editor del EQ, de Luma y de Link, más la carga real de cada VST3 en un host de prueba.
+- Motor: pruebas Catch2 del EQ, de Luma y de Sirena (detección, corrección, PSOLA, latencia medida y cero reservas en el hilo de audio), y del núcleo y la capa Windows de Link.
+- Interfaz: auditorías automáticas que recorren cada control del editor del EQ, de Luma, de Link y de Sirena, más la carga real de cada VST3 en un host de prueba.
 - Launcher: pruebas unitarias, pruebas de punta a punta con la app real (instalar, actualizar, desinstalar, guía de inicio) y autoactualización con la app empaquetada e instalada.
 - Errores encontrados: cada uno queda registrado con su causa, la regla que lo evita y la prueba que lo cubre.
 
@@ -160,12 +161,13 @@ tools\build.cmd
 
 | Objetivo | Resultado |
 |---|---|
-| `ZuenaEQ_VST3`, `ZuenaLuma_VST3`, `ZuenaLink_VST3` | Plugins VST3 en `build\release\plugins\<Plugin>\<Plugin>_artefacts\Release\VST3` |
+| `ZuenaEQ_VST3`, `ZuenaLuma_VST3`, `ZuenaLink_VST3`, `ZuenaSirena_VST3` | Plugins VST3 en `build\release\plugins\<Plugin>\<Plugin>_artefacts\Release\VST3` |
 | `zuena_link_obs` | Fuente de OBS `zuena-link.dll` (se instala en `%ProgramData%\obs-studio\plugins\zuena-link\bin\64bit`) |
 | `link_core_tests`, `link_platform_tests`, `link_qa` | Pruebas de ZUENA Link: puente de relojes, memoria compartida, grabación, WASAPI, VST3 e interfaz |
 | `run_tests`, `luma_tests` | Pruebas del motor (Catch2) |
 | `zeq_snapshot` | Auditoría de la interfaz del EQ (`zeq_snapshot audit`), capturas y medición (`bench`) |
 | `luma_qa` | Auditoría del editor y del VST3 de Luma (`luma_qa editor`, `luma_qa host <vst3>`) |
+| `sirena_tests`, `sirena_qa` | Pruebas de ZUENA Sirena: motor (Catch2), editor y VST3 real (`sirena_qa editor`, `sirena_qa host <vst3>`) |
 
 Launcher:
 
@@ -199,6 +201,7 @@ Se publica exactamente lo que probó el CI: `node tools/publish.mjs --from-ci <c
 |---|---|
 | `plugins/ZuenaEQ` | EQ: motor DSP (`Source/Core`), estado (`Source/State`), interfaz (`Source/UI`), pruebas y herramientas |
 | `plugins/ZuenaLuma` | Compresor Luma con la misma separación |
+| `plugins/ZuenaSirena` | Sirena: detector YIN, corrector y desplazadores PSOLA y Directo (`Source/Core`), estado e interfaz |
 | `plugins/ZuenaLink` | Link: núcleo sin dependencias (`Source/Core`), capa Windows (`Source/Platform`), VST3 y fuente de OBS (`obs`) |
 | `Free-VST-Client` | Launcher Electron: proceso principal, interfaz, catálogo, instalador y pruebas |
 | `tools` | Compilación, pruebas en Sandbox, galerías y publicación |

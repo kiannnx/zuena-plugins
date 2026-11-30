@@ -17,6 +17,20 @@ test('versiones: fix sube el último número; grande sube el del medio y reinici
   assert.throws(() => nextVersion('0.2.5', 'mayor'), /fix.*grande/);
 });
 
+test('preparar: frenan los cambios sin commitear, no los archivos sin seguimiento ni package.json/historial', async () => {
+  const { blockingChanges } = await load();
+  const porcelain = [
+    '?? tools/laboratorio-sintesis.py',
+    ' M Free-VST-Client/package.json',
+    ' M Free-VST-Client/CHANGELOG.md',
+    ' M Free-VST-Client/src/renderer/js/app.js',
+    'A  tools/nuevo.mjs',
+    '',
+  ].join('\r\n');
+  assert.deepEqual(blockingChanges(porcelain), [' M Free-VST-Client/src/renderer/js/app.js', 'A  tools/nuevo.mjs']);
+  assert.deepEqual(blockingChanges('?? tools/x.py\n'), []);
+});
+
 test('notas: cortas, sin repetir y como mucho 8 por versión (lo que muestra el launcher)', async () => {
   const { checkNote } = await load();
   assert.equal(checkNote('Corrige el botón de grabar.', []), null);

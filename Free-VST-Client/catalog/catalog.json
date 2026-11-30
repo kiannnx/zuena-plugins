@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updated": "2026-11-29",
+  "updated": "2026-11-30",
   "featured": "zuena-eq",
   "plugins": [
     {
@@ -448,6 +448,105 @@
           "url": "bundled://zuena-link-0.1.1-win32.zip",
           "sha256": "aa76bad2ef5db95df3a643aa7b4bb6bd1be2a81d00ce9765e550b75492682ea7",
           "size": 4554458
+        }
+      }
+    },
+    {
+      "id": "zuena-sirena",
+      "name": "ZUENA Sirena",
+      "version": "0.1.0",
+      "status": "available",
+      "category": "Voz",
+      "icon": "mic",
+      "accent": [
+        "#b9a8ff",
+        "#ffb3e1"
+      ],
+      "bundle": "ZUENA Sirena.vst3",
+      "tagline": "Afinación vocal, de natural a robótica",
+      "description": "ZUENA Sirena corrige la afinación de una voz mientras suena. Detecta la nota con YIN, la lleva a la escala o a la nota MIDI que toques y conserva los formantes con PSOLA, así la voz no cambia de timbre. La velocidad va de instantánea, el efecto robótico, a una corrección que no se nota.",
+      "headline": "Cada nota en su *lugar*.",
+      "summary": "Poné Sirena en la pista de voz, elegí tonalidad y escala, y ajustá la velocidad. Para grabar con la corrección en los auriculares, pasá a modo Directo.",
+      "tags": [
+        "Voz",
+        "Afinación",
+        "Autotune",
+        "MIDI"
+      ],
+      "highlights": [
+        {
+          "icon": "voice",
+          "title": "Formantes intactos",
+          "text": "El modo Estudio mueve la altura con PSOLA y deja la envolvente de la voz donde está. Con Formantes cambiás el timbre sin cambiar la nota."
+        },
+        {
+          "icon": "tempo",
+          "title": "De robótica a natural",
+          "text": "Velocidad de 0 a 400 ms, Humanizar para las notas largas, Margen para respetar desvíos chicos y Vibrato para conservar el que cantaste."
+        },
+        {
+          "icon": "bands",
+          "title": "Escala o MIDI",
+          "text": "Seis escalas en cualquier tonalidad. Con Notas MIDI, la nota que tocás es el objetivo; sin notas tocadas, vuelve a la escala."
+        },
+        {
+          "icon": "gain",
+          "title": "Modo Directo",
+          "text": "Unos 4,5 ms de latencia para monitorear mientras grabás. La latencia de cada modo se informa al DAW, que la compensa."
+        }
+      ],
+      "gallery": [
+        {
+          "src": "bundled://zuena-sirena-shot-claro.jpg",
+          "caption": "Panel claro de la versión 0.1.0"
+        },
+        {
+          "src": "bundled://zuena-sirena-shot-oscuro.jpg",
+          "caption": "Panel oscuro de la versión 0.1.0"
+        }
+      ],
+      "specs": [
+        [
+          "Formato",
+          "VST3 · Windows x64"
+        ],
+        [
+          "Canales",
+          "Mono o estéreo (detección sobre la suma)"
+        ],
+        [
+          "Detección",
+          "YIN, 55–1100 Hz en tres registros"
+        ],
+        [
+          "Latencia",
+          "Estudio 15,6 / 25,2 / 36,5 ms (agudo, medio, grave) · Directo 4,5 ms, a 48 kHz"
+        ],
+        [
+          "Entrada MIDI",
+          "Notas como objetivo de la corrección"
+        ],
+        [
+          "Automatización",
+          "14 parámetros"
+        ]
+      ],
+      "changelog": [
+        {
+          "version": "0.1.0",
+          "date": "2026-11-30",
+          "items": [
+            "Primera versión: corrección de afinación en tiempo real con escala y tonalidad o notas MIDI.",
+            "Modo Estudio con formantes preservados y modo Directo de baja latencia.",
+            "Curva de altura detectada y corregida en el panel, con la nota y el desvío en cent."
+          ]
+        }
+      ],
+      "downloads": {
+        "win32": {
+          "url": "bundled://zuena-sirena-0.1.0-win32.zip",
+          "sha256": "23fd6631acc0b7e1dcd5b8d6a6b0855e6c0d69d6d1d047025d03b0591f878ed6",
+          "size": 3938792
         }
       }
     }
