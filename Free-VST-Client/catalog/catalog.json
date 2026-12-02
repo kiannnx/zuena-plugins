@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updated": "2026-11-30",
+  "updated": "2026-12-02",
   "featured": "zuena-eq",
   "plugins": [
     {
@@ -545,8 +545,8 @@
       "downloads": {
         "win32": {
           "url": "bundled://zuena-sirena-0.1.0-win32.zip",
-          "sha256": "23fd6631acc0b7e1dcd5b8d6a6b0855e6c0d69d6d1d047025d03b0591f878ed6",
-          "size": 3938792
+          "sha256": "38adaa5edf81f3f3ba859bf280c6d9005353ebb31fd3bf1bedfcec79f8fc0930",
+          "size": 3938280
         }
       }
     }

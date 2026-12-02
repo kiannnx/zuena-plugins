@@ -1,5 +1,10 @@
 # Historial del launcher ZUENA Plugins
 
+## v0.2.6 · 2026-12-02 · arreglos
+
+- Novedades en Destacado con un diseño nuevo, más limpio, y flechas para recorrerlas.
+- VoxTransit deja de figurar como próximo: no está en desarrollo.
+
 ## v0.2.5 · 2026-11-29 · arreglos
 
 - Destacado muestra las novedades: plugins nuevos, actualizaciones y lo que viene, con qué cambia en cada versión.
