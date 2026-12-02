@@ -179,7 +179,7 @@
     {
       "id": "zuena-luma",
       "name": "ZUENA Luma",
-      "version": "0.4.0",
+      "version": "0.5.0",
       "status": "available",
       "category": "Compresor",
       "icon": "knob",
@@ -328,9 +328,9 @@
       ],
       "downloads": {
         "win32": {
-          "url": "bundled://zuena-luma-0.4.0-win32.zip",
-          "sha256": "226eee22e79df614d1ab504c2752efb81e96198984cccdc48bad6bfc1cbb700e",
-          "size": 3928010
+          "url": "bundled://zuena-luma-0.5.0-win32.zip",
+          "sha256": "d4df013dc44126faca5848c311492aa77ff855957c000c1b234ee7cccf176e93",
+          "size": 3966410
         }
       },
       "media": {

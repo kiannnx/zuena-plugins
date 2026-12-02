@@ -186,8 +186,9 @@ function pluginsFromCi(runId) {
     return version && (!live || live.status !== 'available' || live.version !== version);
   });
   if (!changed.length) throw new Error('Ningún plugin tiene una versión nueva respecto del catálogo publicado.');
+  // EB-65: la simulación no escribe en el árbol (si no, el código deja de ser el que probó el CI).
   for (const shot of ['zuena-luma-shot-claro.jpg', 'zuena-luma-shot-oscuro.jpg', 'zuena-luma-shot-fet.jpg'])
-    if (changed.some(([id]) => id === 'zuena-luma') && existsSync(join(dir, 'luma-capturas', shot)))
+    if (!DRY && changed.some(([id]) => id === 'zuena-luma') && existsSync(join(dir, 'luma-capturas', shot)))
       cpSync(join(dir, 'luma-capturas', shot), join(PACKAGES, shot));
   for (const [id] of changed) {
     console.log(`  ${id}: empaquetado con los VST3 de la corrida ${runId} (${vst3.name})`);
