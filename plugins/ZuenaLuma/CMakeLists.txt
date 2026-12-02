@@ -1,4 +1,4 @@
-add_library(luma_core STATIC Source/Core/OpticalEngine.cpp)
+add_library(luma_core STATIC Source/Core/OpticalEngine.cpp Source/Core/Oversampler.cpp)
 target_include_directories(luma_core PUBLIC Source/Core)
 target_compile_features(luma_core PUBLIC cxx_std_20)
 if(MSVC)
@@ -14,7 +14,7 @@ juce_add_plugin(ZuenaLuma
     PLUGIN_CODE Zlm1
     FORMATS VST3
     PRODUCT_NAME "ZUENA Luma"
-    VERSION 0.4.0
+    VERSION 0.5.0
     IS_SYNTH FALSE
     NEEDS_MIDI_INPUT FALSE
     NEEDS_MIDI_OUTPUT FALSE
@@ -36,9 +36,14 @@ if(MSVC)
 endif()
 
 if(ZUENA_BUILD_TESTS)
-    add_executable(luma_tests Tests/EngineTests.cpp Tests/Realtime.cpp)
+    add_executable(luma_tests Tests/EngineTests.cpp Tests/Realtime.cpp Tests/CharacterTests.cpp Tests/Legacy040/OpticalEngine040.cpp)
     target_link_libraries(luma_tests PRIVATE luma_core Catch2::Catch2WithMain)
     add_test(NAME luma_dsp COMMAND luma_tests)
+    add_executable(luma_report tools/Report.cpp Tests/Legacy040/OpticalEngine040.cpp)
+    target_link_libraries(luma_report PRIVATE luma_core)
+    if(MSVC)
+        target_compile_options(luma_report PRIVATE /W4 /WX /utf-8)
+    endif()
     add_executable(luma_measure tools/Measure.cpp)
     target_link_libraries(luma_measure PRIVATE luma_core)
     juce_add_console_app(luma_qa PRODUCT_NAME "luma_qa")

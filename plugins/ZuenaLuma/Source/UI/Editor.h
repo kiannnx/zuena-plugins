@@ -31,8 +31,10 @@ class Editor final : public juce::AudioProcessorEditor, private juce::Timer
     PanelStyle style;
     std::array<juce::Slider, dials.size()> knobs;
     std::array<bool, dials.size()> dragging{};
-    juce::TextButton limit, key, bypass, theme, listen, autoGain;
-    juce::ComboBox factory, meter, model;
+    juce::TextButton limit, key, bypass, theme, listen, autoGain, autoRelease;
+    std::array<juce::TextButton, characterCount> character;
+    juce::ComboBox factory, meter, model, quality;
+    Character shownCharacter = Character::optical;
     juce::TooltipWindow tooltips{this, 550};
     juce::Rectangle<int> meterArea, meterFrame, meterTop, historyArea, header, dynamics, detector, footer;
     juce::Rectangle<int> reductionPanel, makeupPanel, curveArea;

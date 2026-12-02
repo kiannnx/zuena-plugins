@@ -78,7 +78,7 @@ void host(const juce::String &path)
     juce::AudioPluginFormatManager manager;
     juce::addDefaultFormatsToManager(manager);
     auto p = loadPlugin(manager, path);
-    require(p->getParameters().size() == 15, "15 public parameters");
+    require(p->getParameters().size() == 21, "21 public parameters");
     for (const int channels : {1, 2})
         for (const int rate : {44100, 48000, 96000})
         {
@@ -136,8 +136,31 @@ void host(const juce::String &path)
     require(std::abs(render<double>(*p, 48000, 256) + 8.0) < 0.2, "64-bit steady-state gain");
     set(*p, "Rango", 0.10f);
     require(std::abs(render<double>(*p, 48000, 256) + 4.0) < 0.03, "64-bit range limits gain reduction");
+    set(*p, "Rango", 1.0f);
+    // 0.5.0: the three new characters, through the real VST3. At -10 dBFS peak and 3:1 the static curve asks for
+    // 8 dB in VCA (feed-forward) and FET (feedback, hard knee); Válvula sits inside its 18 dB knee (~8.6 dB).
+    set(*p, "Carácter", 2.0f / 3.0f);
+    require(std::abs(render<double>(*p, 48000, 256) + 8.0) < 0.3, "VCA steady-state gain");
+    set(*p, "Carácter", 1.0f / 3.0f);
+    require(std::abs(render<double>(*p, 48000, 256) + 8.0) < 0.6, "FET steady-state gain");
+    set(*p, "Carácter", 1.0f);
+    const auto tube = render<double>(*p, 48000, 256);
+    require(tube < -6.0 && tube > -10.0, "Válvula steady-state gain");
+    // Lookahead 5 ms (240 samples) + 2x oversampling (31): the host is told 271 samples.
+    set(*p, "Anticipo", 0.5f);
+    set(*p, "Sobremuestreo", 0.5f);
+    loop(300);
+    require(p->getLatencySamples() == 271, "lookahead and oversampling latency reported to the host");
+    render<double>(*p, 48000, 256);
+    require(std::abs(render<double>(*p, 48000, 256) + 8.6) < 1.5, "compression with lookahead and oversampling");
+    set(*p, "Anticipo", 0.0f);
+    set(*p, "Sobremuestreo", 0.0f);
+    set(*p, "Carácter", 0.0f);
+    loop(300);
+    require(p->getLatencySamples() == 0, "latency back to zero");
     p->releaseResources();
-    std::cout << "VST3 OK: 15 parameters, 6 bus/rate combinations, 32/64-bit, sidechain, gain, range, bypass, state and latency.\n";
+    std::cout << "VST3 OK: 21 parameters, 6 bus/rate combinations, 32/64-bit, sidechain, gain, range, bypass, state, "
+                 "four characters and latency.\n";
 }
 
 void legacy(const juce::String &oldPath, const juce::String &candidatePath)
@@ -146,8 +169,8 @@ void legacy(const juce::String &oldPath, const juce::String &candidatePath)
     juce::addDefaultFormatsToManager(manager);
     auto old = loadPlugin(manager, oldPath);
     auto candidate = loadPlugin(manager, candidatePath);
-    require(old->getParameters().size() == 10 || old->getParameters().size() == 13 || old->getParameters().size() == 14, "expected Luma 0.1.0, 0.2.0 or 0.3.0");
-    require(candidate->getParameters().size() == 15, "expected the Luma 0.4.0 candidate");
+    require(old->getParameters().size() >= 10 && old->getParameters().size() <= 15, "expected Luma 0.1.0 to 0.4.0");
+    require(candidate->getParameters().size() == 21, "expected the Luma 0.5.0 candidate");
     for (int index = 0; index < old->getParameters().size(); ++index)
     {
         const auto *before = old->getParameters()[index];
@@ -248,7 +271,7 @@ void auditBounds(juce::AudioProcessorEditor &editor)
             require(!bounds.intersects(previous), "overlapping control bounds");
         controls.push_back(bounds);
     }
-    require(controls.size() == 18, "visible interactive controls");
+    require(controls.size() == 27, "interactive controls");
 }
 void auditLegacyState(luma::Processor &p)
 {
@@ -263,7 +286,23 @@ void auditLegacyState(luma::Processor &p)
     p.gesture(luma::Param::attack, 40);
     p.gesture(luma::Param::stereoLink, 0);
     p.gesture(luma::Param::range, 2);
+    // 0.5.0: everything new moved away from its default, so the restore has to put it back.
+    p.gesture(luma::Param::character, 2);
+    p.gesture(luma::Param::ratio, 10);
+    p.gesture(luma::Param::colour, 80);
+    p.gesture(luma::Param::lookahead, 6);
+    p.gesture(luma::Param::oversampling, 2);
+    p.gesture(luma::Param::autoRelease, 1);
+    p.gesture(luma::Param::autoMakeup, 1);
     p.setStateInformation(data.getData(), static_cast<int>(data.getSize()));
+    require(p.value(luma::Param::character) == 0, "legacy project opens in Optical");
+    require(p.value(luma::Param::ratio) == 3, "legacy project opens at 3:1");
+    require(p.value(luma::Param::colour) == 0, "legacy project opens without colour");
+    require(p.value(luma::Param::lookahead) == 0, "legacy project opens without lookahead");
+    require(p.value(luma::Param::oversampling) == 0, "legacy project opens without oversampling");
+    require(p.value(luma::Param::autoRelease) == 0, "legacy project opens without auto release");
+    require(p.value(luma::Param::autoMakeup) == 0, "legacy project opens without auto makeup");
+    require(p.syncLatency() == 0, "legacy project reports zero latency");
     require(p.isDark(), "legacy theme restores");
     require(p.value(luma::Param::reduction) == 67, "legacy knob restores");
     require(p.value(luma::Param::attack) == 8, "missing attack defaults to 8 ms");
@@ -357,9 +396,80 @@ void editor(const juce::String &images)
     p.gesture(luma::Param::autoMakeup, 0);
     loop(60);
     require(!autoButton->getToggleState(), "host automation reaches the auto makeup button");
-    for (int night : {0, 1})
+    // 0.5.0: character selector, Auto release, Limit over Ratio, oversampling and a character preset.
+    const auto button = [&e](const juce::String &title) -> juce::TextButton &
+    {
+        for (auto *c : e->getChildren())
+            if (auto *b = dynamic_cast<juce::TextButton *>(c); b && b->getTitle() == title)
+                return *b;
+        throw std::runtime_error(title.toStdString());
+    };
+    const auto child = [&e](const juce::String &title) -> juce::Component &
+    {
+        for (auto *c : e->getChildren())
+            if (c->getTitle() == title)
+                return *c;
+        throw std::runtime_error(title.toStdString());
+    };
+    auto &release = button(luma::utf("Recuperación automática"));
+    auto &detectorModel = child("Modelo del detector");
+    require(!release.isVisible() && detectorModel.isVisible(), "Optical shows the detector model, not Auto");
+    button(luma::utf("Carácter FET")).triggerClick();
+    loop(60);
+    require(p.value(luma::Param::character) == 1, "FET button selects the character");
+    require(release.isVisible() && !detectorModel.isVisible(), "FET shows Auto, not the detector model");
+    release.triggerClick();
+    loop(60);
+    require(p.value(luma::Param::autoRelease) == 1, "Auto button writes the processor");
+    p.gesture(luma::Param::character, 3);
+    loop(60);
+    require(button(luma::utf("Carácter Válvula")).getToggleState(), "host automation reaches the character buttons");
+    juce::Slider *ratioKnob = nullptr, *attackKnob = nullptr;
+    for (auto *c : e->getChildren())
+        if (auto *s = dynamic_cast<juce::Slider *>(c))
+        {
+            if (s->getName() == "Ratio")
+                ratioKnob = s;
+            if (s->getName() == "Ataque")
+                attackKnob = s;
+        }
+    require(ratioKnob && attackKnob, "ratio and attack knobs");
+    p.gesture(luma::Param::attack, 1);
+    loop(60);
+    require(attackKnob->getTextFromValue(attackKnob->getValue()).contains(luma::utf("µs")),
+            "the attack knob shows the real time of the character");
+    // EB-62: the unit appears once and a time shows at most one decimal ("234 ms", never "234.521 ms ms").
+    for (auto *c : e->getChildren())
+        if (auto *s = dynamic_cast<juce::Slider *>(c))
+            for (const double v : {s->getMinimum(), (s->getMinimum() + s->getMaximum()) * 0.37, s->getMaximum()})
+            {
+                const auto text = s->getTextFromValue(v);
+                const auto unit = text.fromLastOccurrenceOf(" ", false, false);
+                require(text.indexOf(unit) == text.lastIndexOf(unit) || unit.isEmpty(), "knob unit shown twice");
+                require(!text.contains(".") || text.fromFirstOccurrenceOf(".", false, false).initialSectionContainingOnly("0123456789").length() <= 1,
+                        "knob text with more than one decimal");
+            }
+    p.gesture(luma::Param::limit, 1);
+    loop(60);
+    require(!ratioKnob->isEnabled(), "Limit takes over the ratio knob");
+    p.gesture(luma::Param::limit, 0);
+    loop(60);
+    require(ratioKnob->isEnabled(), "ratio knob back without Limit");
+    dynamic_cast<juce::ComboBox &>(child("Sobremuestreo")).setSelectedId(3, juce::sendNotificationSync);
+    require(p.value(luma::Param::oversampling) == 2, "oversampling selector writes the processor");
+    require(p.syncLatency() == 38, "4x oversampling latency");
+    dynamic_cast<juce::ComboBox &>(child("Preset de mezcla")).setSelectedId(5, juce::sendNotificationSync);
+    require(p.value(luma::Param::character) == 1 && p.value(luma::Param::ratio) == 8, "FET preset applies");
+    require(render(p, 48000, 256) < -1.0, "FET preset compresses");
+    dynamic_cast<juce::ComboBox &>(child("Preset de mezcla")).setSelectedId(1, juce::sendNotificationSync);
+    p.gesture(luma::Param::oversampling, 0);
+    require(p.value(luma::Param::character) == 0 && p.syncLatency() == 0, "first preset returns to Optical");
+    // Captures: Optical light, Optical dark, FET dark with colour (catalogue and CI report).
+    for (int night : {0, 1, 2})
     {
         p.setDark(night != 0);
+        p.gesture(luma::Param::character, night == 2 ? 1.0f : 0.0f);
+        p.gesture(luma::Param::colour, night == 2 ? 45.0f : 0.0f);
         loop(75);
         if (images.isNotEmpty())
         {
@@ -381,7 +491,7 @@ void editor(const juce::String &images)
             }
             const auto dir = juce::File(images);
             require(dir.createDirectory().wasOk(), "gallery directory");
-            auto file = dir.getChildFile(night ? "zuena-luma-shot-oscuro.jpg" : "zuena-luma-shot-claro.jpg");
+            auto file = dir.getChildFile(night == 2 ? "zuena-luma-shot-fet.jpg" : night ? "zuena-luma-shot-oscuro.jpg" : "zuena-luma-shot-claro.jpg");
             juce::FileOutputStream out(file);
             out.setPosition(0);
             out.truncate();
@@ -392,7 +502,7 @@ void editor(const juce::String &images)
                     "gallery JPEG");
         }
     }
-    for (const auto &size : {juce::Point<int>{820, 550}, {1020, 642}, {1380, 840}})
+    for (const auto &size : {juce::Point<int>{900, 560}, {1100, 660}, {1440, 860}})
     {
         e->setSize(size.x, size.y);
         auditBounds(*e);

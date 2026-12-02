@@ -6,6 +6,8 @@ namespace luma
 static_assert(std::atomic<float>::is_always_lock_free);
 static_assert(std::atomic<bool>::is_always_lock_free);
 static_assert(std::atomic<std::uint32_t>::is_always_lock_free);
+static_assert(std::atomic<double>::is_always_lock_free); // preparedRate (0.5.0)
+static_assert(std::atomic<int>::is_always_lock_free);    // latencia del motor (0.5.0)
 Processor::Processor()
     : AudioProcessor(BusesProperties()
                          .withInput("Entrada", juce::AudioChannelSet::stereo(), true)
@@ -19,6 +21,15 @@ Processor::Processor()
         raw[i] = state.getRawParameterValue(id);
         params[i] = state.getParameter(id);
     }
+    // Anticipo y Sobremuestreo cambian la latencia: el hilo de mensajes la informa al host (nunca el de audio).
+    startTimerHz(10);
+}
+int Processor::syncLatency()
+{
+    const int wanted = OpticalEngine::latencyFor(controls(), preparedRate.load(std::memory_order_relaxed));
+    if (getLatencySamples() != wanted)
+        setLatencySamples(wanted);
+    return wanted;
 }
 Controls Processor::controls() const noexcept
 {
@@ -27,11 +38,17 @@ Controls Processor::controls() const noexcept
             value(Param::limit) >= 0.5f, value(Param::external) >= 0.5f, value(Param::bypass) >= 0.5f,
             value(Param::attack), value(Param::stereoLink), value(Param::range), isAuditioning() && !isNonRealtime(),
             value(Param::detectorModel) >= static_cast<float>(DetectorModel::precision),
-            value(Param::autoMakeup) >= 0.5f};
+            value(Param::autoMakeup) >= 0.5f,
+            static_cast<Character>(juce::jlimit(0, static_cast<int>(characterCount) - 1,
+                                                juce::roundToInt(value(Param::character)))),
+            value(Param::ratio), value(Param::colour), value(Param::lookahead),
+            static_cast<OversamplingFactor>(juce::jlimit(0, 2, juce::roundToInt(value(Param::oversampling)))),
+            value(Param::autoRelease) >= 0.5f};
 }
 void Processor::prepareToPlay(double sampleRate, int)
 {
-    setLatencySamples(0);
+    preparedRate.store(sampleRate, std::memory_order_relaxed);
+    setLatencySamples(OpticalEngine::latencyFor(controls(), sampleRate));
     engine.prepare(sampleRate, controls());
     clearRequested.store(false, std::memory_order_relaxed);
     routed.store(false, std::memory_order_relaxed);
@@ -115,9 +132,12 @@ void Processor::applyFactory(std::size_t n)
 {
     if (n >= presets.size())
         return;
+    const auto &preset = presets[n];
+    gesture(Param::character, static_cast<float>(characterIndex(preset.character)));
     for (std::size_t i = 0; i < dials.size(); ++i)
-        gesture(dials[i].parameter, presets[n].dial[i]);
-    gesture(Param::limit, presets[n].limit ? 1.0f : 0.0f);
+        gesture(dials[i].parameter, preset.dial[i]);
+    gesture(Param::limit, preset.limit ? 1.0f : 0.0f);
+    gesture(Param::autoRelease, preset.autoRelease ? 1.0f : 0.0f);
 }
 void Processor::getStateInformation(juce::MemoryBlock &data)
 {
@@ -145,6 +165,11 @@ void Processor::setStateInformation(const void *data, int size)
                 addDefault(dial.id, dial.initial);
         addDefault(paramID(Param::detectorModel), static_cast<float>(DetectorModel::classic));
         addDefault(paramID(Param::autoMakeup), 0.0f); // proyectos anteriores a 0.4.0: sin compensación
+        // Proyectos anteriores a 0.5.0: Óptico, sin sobremuestreo ni recuperación automática. Ratio 3:1, Color 0 %
+        // y Anticipo 0 ms llegan por los diales de arriba. Con eso suenan exactamente como en 0.4.0.
+        addDefault(paramID(Param::character), static_cast<float>(Character::optical));
+        addDefault(paramID(Param::oversampling), static_cast<float>(OversamplingFactor::off));
+        addDefault(paramID(Param::autoRelease), 0.0f);
         setDark(static_cast<bool>(saved.getProperty("dark", false)));
         setAudition(false);
         state.replaceState(saved);

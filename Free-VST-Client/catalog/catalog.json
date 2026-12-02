@@ -181,63 +181,68 @@
       "name": "ZUENA Luma",
       "version": "0.4.0",
       "status": "available",
-      "category": "Compresor óptico",
+      "category": "Compresor",
       "icon": "knob",
       "accent": [
         "#ffd28a",
         "#b9a8ff"
       ],
       "bundle": "ZUENA Luma.vst3",
-      "tagline": "Compresión óptica con memoria y vúmetro calibrado",
-      "description": "Luma nivela voces, bajos y buses con una célula óptica de dos tiempos. Elegí entre el detector Clásico y Precisión, con filtros calibrados y energía medida por canal. Ajustá ataque, recuperación y límite de reducción, y escuchá el detector para afinar el sidechain.",
-      "headline": "La luz tiene *memoria*.",
-      "summary": "Nivelá una voz de cerca o sostené un bajo. La célula recupera según cuánto tiempo recibió señal. Escuchá el resultado y seguí en la aguja la reducción que aplica.",
+      "tagline": "Cuatro caracteres de compresión: óptico, FET, VCA y válvula",
+      "description": "Luma nivela voces, bajos y buses con cuatro caracteres. Óptico es la célula de dos tiempos de siempre. FET ataca en microsegundos, VCA mantiene el ratio exacto para buses y Válvula ablanda la rodilla a medida que comprime. Color suma los armónicos de cada uno, con sobremuestreo opcional, y Anticipo deja que la reducción llegue antes que el golpe.",
+      "headline": "Cuatro formas de *nivelar*.",
+      "summary": "Elegí el carácter según la fuente y ajustá el ratio, el ataque y la recuperación con sus tiempos reales. La curva en pantalla es la misma fórmula que suena.",
       "tags": [
         "Óptico",
-        "Voces",
-        "Sidechain",
-        "Paralelo"
+        "FET",
+        "VCA",
+        "Válvula",
+        "Sidechain"
       ],
       "highlights": [
         {
           "icon": "dynamic",
-          "title": "Dos tiempos ópticos",
-          "text": "La rama rápida sigue los ataques con un ajuste de 1 a 40 ms. La lenta responde a las notas sostenidas. Recuperación ajusta las dos."
+          "title": "Cuatro caracteres",
+          "text": "Óptico con memoria, FET de pico realimentado, VCA con detector RMS y ratio exacto, y Válvula con rodilla ancha. Al cambiar de carácter la ganancia no salta."
         },
         {
           "icon": "gain",
-          "title": "Compress y Limit",
-          "text": "Elegí 3:1 o 12:1 con rodilla suave y fijá cuántos decibeles puede reducir. La ganancia afecta la rama comprimida."
+          "title": "Ratio, Limit y Auto",
+          "text": "Ratio de 1,5:1 a 20:1. Limit usa el ratio de cada carácter; en FET es el modo de todos los botones. Auto suelta en dos etapas después de una compresión larga."
         },
         {
           "icon": "spectrum",
-          "title": "Detector por frecuencia",
-          "text": "En Precisión, el paso alto coincide con la frecuencia seleccionada y el énfasis tiene su punto medio en 3,5 kHz. Escuchá qué está disparando la reducción."
+          "title": "Color con sobremuestreo",
+          "text": "Segundo armónico en Óptico y Válvula, segundo y tercero en FET, casi nada en VCA. A 2× o 4× el aliasing baja más de 70 dB en la medición del CI."
         },
         {
           "icon": "stereo",
-          "title": "Sidechain y enlace L/R",
-          "text": "Usá el bus auxiliar del DAW y elegí cuánta reducción comparten los canales, desde dos respuestas independientes hasta un enlace completo."
+          "title": "Anticipo y sidechain",
+          "text": "Hasta 10 ms de lookahead, con la latencia informada al DAW. Bus auxiliar, paso alto y énfasis del detector, y enlace L/R regulable."
         },
         {
           "icon": "compare",
-          "title": "Vúmetro e historial L/R",
-          "text": "Alterná reducción, entrada y salida. El historial muestra la reducción por canal y los picos de entrada y salida se leen por separado."
+          "title": "Curva, vúmetro e historial",
+          "text": "La curva estática se dibuja con la fórmula del motor. Vúmetro de reducción, entrada o salida, picos e historial por canal."
         },
         {
           "icon": "voice",
-          "title": "Mezcla paralela",
-          "text": "Combiná la señal directa y la comprimida sin añadir latencia. Cuatro ajustes de fábrica cubren voz, bajo, bus paralelo e inicio."
+          "title": "Proyectos de antes, iguales",
+          "text": "Un proyecto de 0.4.0 abre en Óptico y suena bit a bit igual: lo comprueba una prueba automática en cada cambio."
         }
       ],
       "gallery": [
         {
           "src": "bundled://zuena-luma-shot-claro.jpg",
-          "caption": "Panel claro de la versión 0.1.0"
+          "caption": "Óptico, panel claro (0.5.0)"
         },
         {
           "src": "bundled://zuena-luma-shot-oscuro.jpg",
-          "caption": "Panel oscuro de la versión 0.1.0"
+          "caption": "Óptico, panel oscuro (0.5.0)"
+        },
+        {
+          "src": "bundled://zuena-luma-shot-fet.jpg",
+          "caption": "FET con Color (0.5.0)"
         }
       ],
       "specs": [
@@ -251,7 +256,7 @@
         ],
         [
           "Modo",
-          "Compress 3:1 · Limit 12:1"
+          "Óptico · FET · VCA · Válvula, ratio 1,5:1 a 20:1 y Limit"
         ],
         [
           "Detector",
@@ -263,7 +268,7 @@
         ],
         [
           "Latencia",
-          "0 muestras"
+          "0 muestras; con Anticipo o sobremuestreo, la que se informa al DAW"
         ],
         [
           "Precisión",
@@ -271,10 +276,20 @@
         ],
         [
           "Automatización",
-          "14 parámetros"
+          "21 parámetros"
         ]
       ],
       "changelog": [
+        {
+          "version": "0.5.0",
+          "date": "2026-12-02",
+          "items": [
+            "Cuatro caracteres: Óptico (el de siempre), FET, VCA y Válvula, cada uno con su detector, su rodilla y sus tiempos.",
+            "Ratio continuo de 1,5:1 a 20:1, recuperación automática en dos etapas y modo de todos los botones en FET.",
+            "Color: armónicos propios de cada carácter, con sobremuestreo 2× o 4× para bajar el aliasing.",
+            "Anticipo de hasta 10 ms, con la latencia informada al DAW. Los proyectos de 0.4.0 suenan igual."
+          ]
+        },
         {
           "version": "0.4.0",
           "date": "2026-11-27",

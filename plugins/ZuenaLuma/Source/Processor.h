@@ -4,10 +4,11 @@
 
 namespace luma
 {
-class Processor final : public juce::AudioProcessor
+class Processor final : public juce::AudioProcessor, private juce::Timer
 {
   public:
     Processor();
+    ~Processor() override { stopTimer(); }
     const juce::String getName() const override { return "ZUENA Luma"; }
     void prepareToPlay(double sampleRate, int) override;
     void releaseResources() override {}
@@ -35,6 +36,8 @@ class Processor final : public juce::AudioProcessor
     void gesture(Param, float);
     void applyFactory(std::size_t);
     MeterValues readMeters() const noexcept;
+    /** Informa al host la latencia que piden Anticipo y Sobremuestreo (hilo de mensajes). Devuelve la latencia. */
+    int syncLatency();
     /** Controles vigentes (los mismos que recibe el motor): la interfaz dibuja la curva estática con ellos. */
     Controls liveControls() const noexcept { return controls(); }
     std::uint32_t meterFrameCount() const noexcept { return processedFrames.load(std::memory_order_acquire); }
@@ -55,6 +58,8 @@ class Processor final : public juce::AudioProcessor
     std::atomic<bool> clearRequested{false}, dark{false}, audition{false};
     Controls controls() const noexcept;
     void storeMeters(MeterValues) noexcept;
+    std::atomic<double> preparedRate{48000.0};
+    void timerCallback() override { syncLatency(); }
     template <typename Sample> void run(juce::AudioBuffer<Sample> &) noexcept;
     using juce::AudioProcessor::processBlock;
 };

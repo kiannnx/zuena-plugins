@@ -10,6 +10,8 @@
 //       node tools/publish.mjs --web-only      (solo la página de descarga en GitHub Pages)
 //       node tools/publish.mjs --installer-only (instalador para el launcher ya publicado)
 //       node tools/publish.mjs --from-ci <corrida>  (launcher armado y probado por esa corrida del CI; recomendado)
+//       node tools/publish.mjs --from-ci <corrida> --plugins-only  (plugins con versión nueva, empaquetados con
+//                                                  los VST3 que compiló y probó esa corrida; el launcher no cambia)
 // La página de descarga (web/descarga) se publica siempre en la raíz del repositorio público.
 // Requisitos: `gh` autenticado. Antes: tools\build.cmd, `npm run pack:eq -- --all` y el render de vídeos.
 import { execFileSync } from 'node:child_process';
@@ -159,6 +161,41 @@ async function launcherFromCi(runId, version) {
   const info = await checkRelease(dir, { version, commit: r.headSha });
   console.log(`  corrida ${runId} (${r.headSha.slice(0, 7)}): ${info.zip.name} y ${info.installer.name} verificados`);
   return { zip: join(dir, info.zip.name), installer: join(dir, info.installer.name), notes: info.notes };
+}
+
+/**
+ * --from-ci <corrida> --plugins-only: los plugins con versión nueva se empaquetan con los VST3 que compiló y probó
+ * esa corrida (artefacto zuena-vst3-<huella>), no con lo compilado en este equipo. Los que ya están publicados con
+ * su versión no se tocan. Las capturas del editor que dejó el CI reemplazan la galería de Luma.
+ */
+function pluginsFromCi(runId) {
+  checkCiRun(runId);
+  const artifacts = JSON.parse(gh('api', `repos/${SOURCE_REPO}/actions/runs/${runId}/artifacts?per_page=100`)).artifacts;
+  const vst3 = artifacts.find((a) => a.name.startsWith('zuena-vst3-') && !a.expired);
+  if (!vst3) throw new Error(`La corrida ${runId} no compiló C++ (reusó binarios de otra): no tiene el artefacto zuena-vst3-*.`);
+  const dir = join(CLIENT, 'dist', 'vst3-ci');
+  rmSync(dir, { recursive: true, force: true });
+  mkdirSync(dir, { recursive: true });
+  gh('run', 'download', runId, '-R', SOURCE_REPO, '-n', vst3.name, '-D', dir);
+  const published = JSON.parse(readFileSync(join(PUB, 'catalog.json'), 'utf8'));
+  const targets = { 'zuena-eq': 'ZuenaEQ', 'zuena-luma': 'ZuenaLuma', 'zuena-link': 'ZuenaLink', 'zuena-sirena': 'ZuenaSirena' };
+  const changed = Object.entries(targets).filter(([id, target]) => {
+    const cmake = readFileSync(join(ROOT, 'plugins', target, 'CMakeLists.txt'), 'utf8');
+    const version = /juce_add_plugin\(\s*\w+[\s\S]*?^\s*VERSION\s+(\d+\.\d+\.\d+)\s*$/m.exec(cmake)?.[1];
+    const live = published.plugins.find((p) => p.id === id);
+    return version && (!live || live.status !== 'available' || live.version !== version);
+  });
+  if (!changed.length) throw new Error('Ningún plugin tiene una versión nueva respecto del catálogo publicado.');
+  for (const shot of ['zuena-luma-shot-claro.jpg', 'zuena-luma-shot-oscuro.jpg', 'zuena-luma-shot-fet.jpg'])
+    if (changed.some(([id]) => id === 'zuena-luma') && existsSync(join(dir, 'luma-capturas', shot)))
+      cpSync(join(dir, 'luma-capturas', shot), join(PACKAGES, shot));
+  for (const [id] of changed) {
+    console.log(`  ${id}: empaquetado con los VST3 de la corrida ${runId} (${vst3.name})`);
+    if (!DRY)
+      run(process.execPath, [join(CLIENT, 'build', 'pack-eq.js'), id], {
+        cwd: CLIENT, stdio: 'inherit', env: { ...process.env, ZUENA_BUILD_DIR: join(dir, 'release') },
+      });
+  }
 }
 
 /** Arma el launcher en este equipo (si Smart App Control lo permite) y prueba su autoactualización. */
@@ -373,8 +410,8 @@ function commitAndPush(files, message) {
 (async () => {
   if ([PLUGINS_ONLY, WEB_ONLY, INSTALLER_ONLY].filter(Boolean).length > 1)
     throw new Error('Elegí un solo modo de publicación.');
-  if (FROM_CI !== null && (PLUGINS_ONLY || WEB_ONLY || INSTALLER_ONLY))
-    throw new Error('--from-ci publica el launcher: no se combina con --plugins-only, --web-only ni --installer-only.');
+  if (FROM_CI !== null && (WEB_ONLY || INSTALLER_ONLY))
+    throw new Error('--from-ci publica lo que probó el CI: se combina solo con --plugins-only.');
   if (INSTALLER_ONLY && DRY) { await publishInstaller(); return; }
   try { gh('auth', 'status'); } catch { throw new Error('gh no está autenticado: ejecutá `gh auth login`'); }
   ensureRepo();
@@ -399,6 +436,7 @@ function commitAndPush(files, message) {
     console.log(`\nPágina de descarga: ${PAGES_URL} (la primera vez GitHub Pages tarda 1–2 minutos)`);
     return;
   }
+  if (FROM_CI !== null && PLUGINS_ONLY) pluginsFromCi(FROM_CI);
   const catalog = JSON.parse(readFileSync(join(CLIENT, 'catalog', 'catalog.json'), 'utf8'));
   const remote = publishPlugins(catalog);
   let launcher;

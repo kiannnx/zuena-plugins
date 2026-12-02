@@ -41,11 +41,56 @@ constexpr std::array<const char *, dials.size()> hints{
     {"Aumentá la reducción para nivelar más la señal.", "Ganancia de la rama comprimida.",
      "Frecuencia del paso alto del detector. En 0 Hz queda apagado.",
      "Sensibilidad adicional a los agudos del detector, a partir de 3,5 kHz.",
-     "Escala el tiempo de recuperación de las dos etapas ópticas.",
+     "Tiempo de recuperación. En Óptico escala las dos etapas de la célula; en los demás caracteres la perilla "
+     "muestra el tiempo real.",
      "Porcentaje de señal comprimida en la mezcla.",
-     "Tiempo hasta el 63,2 % de la reducción de la rama rápida ante una demanda constante del detector.",
+     "Tiempo hasta el 63,2 % de la reducción ante una demanda constante. Cada carácter tiene su rango: la perilla "
+     "muestra el tiempo real.",
      "Al 100 % ambos canales comparten la reducción. Al 0 % cada canal responde por su cuenta.",
-     "Máxima reducción que puede aplicar el compresor."}};
+     "Máxima reducción que puede aplicar el compresor.",
+     "Relación de compresión por encima del umbral. Con Limit activo manda el ratio de Limit del carácter.",
+     "Armónicos del carácter: segundo en Óptico y Válvula, segundo y tercero en FET, casi nada en VCA. En FET y "
+     "Válvula crecen con la reducción.",
+     "Lookahead: el audio se retrasa y el detector ve el golpe antes. Suma esa latencia, que se informa al DAW."}};
+constexpr std::size_t dialIndex(Param p)
+{
+    for (std::size_t i = 0; i < dials.size(); ++i)
+        if (dials[i].parameter == p)
+            return i;
+    return 0;
+}
+// Inverse of the logarithmic maps of Character.h: from a real time back to the knob value.
+double knobForAttack(Character c, double ms)
+{
+    if (c == Character::optical)
+        return juce::jlimit(1.0, 40.0, ms);
+    const auto &s = characters[characterIndex(c)];
+    const double t = juce::jlimit(0.0, 1.0, std::log(ms / s.attackMinMs) / std::log(s.attackMaxMs / s.attackMinMs));
+    return std::pow(40.0, t);
+}
+double knobForRelease(Character c, double seconds)
+{
+    const auto &s = characters[characterIndex(c)];
+    const double t = juce::jlimit(0.0, 1.0, std::log(seconds / s.releaseMinS) / std::log(s.releaseMaxS / s.releaseMinS));
+    return 50.0 * std::pow(4.0, t);
+}
+juce::String timeText(double seconds)
+{
+    if (seconds < 0.001)
+        return juce::String(juce::roundToInt(seconds * 1.0e6)) + utf(" µs"); // EB-59: String(double, 0) no redondea
+    if (seconds < 1.0)
+        return (seconds < 0.01 ? juce::String(seconds * 1000.0, 1) : juce::String(juce::roundToInt(seconds * 1000.0))) + " ms";
+    return juce::String(seconds, 1) + " s";
+}
+double parseSeconds(const juce::String &text)
+{
+    const double v = text.retainCharacters("0123456789.,").replaceCharacter(',', '.').getDoubleValue();
+    if (text.containsIgnoreCase(utf("µs")) || text.containsIgnoreCase("us"))
+        return v * 1.0e-6;
+    if (text.containsIgnoreCase("ms"))
+        return v * 0.001;
+    return v;
+}
 const juce::Colour screen{0xff151a19};
 const juce::Colour screenInk{0xffefeee8};
 const juce::Colour screenMuted{0xffb9c2bb};
@@ -149,13 +194,15 @@ Editor::Editor(Processor &p) : AudioProcessorEditor(p), processor(p)
         k.setTooltip(utf(hints[i]));
         k.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
         k.setRotaryParameters(3.82f, 8.75f, true);
-        k.setTextBoxStyle(juce::Slider::TextBoxBelow, false, i < 2 ? 98 : 76, i < 2 ? 24 : 21);
+        k.setTextBoxStyle(juce::Slider::TextBoxBelow, false, i < 2 ? 98 : 72, i < 2 ? 24 : 21);
         k.setRange(d.low, d.high, d.step);
         k.setDoubleClickReturnValue(true, d.initial);
         if (id == Param::highpass)
             k.setSkewFactorFromMidPoint(80);
         if (id == Param::attack)
             k.setSkewFactorFromMidPoint(8);
+        if (id == Param::ratio)
+            k.setSkewFactorFromMidPoint(4);
         k.setNumDecimalPlacesToDisplay(d.step < 1 ? 1 : 0);
         k.setTextValueSuffix(utf(d.unit));
         k.setValue(p.value(id), juce::dontSendNotification);
@@ -180,7 +227,66 @@ Editor::Editor(Processor &p) : AudioProcessorEditor(p), processor(p)
         };
         addAndMakeVisible(k);
     }
-    const auto toggle = [this](juce::TextButton &b, Param param, const char *help)
+    // Ataque y Recuperación muestran el tiempo real del carácter (el parámetro guarda la posición de la perilla).
+    auto &attackKnob = knobs[dialIndex(Param::attack)];
+    attackKnob.setTextValueSuffix({}); // el texto ya trae la unidad (sin esto sale «8.0 ms ms»)
+    attackKnob.textFromValueFunction = [this](double v)
+    {
+        auto c = processor.liveControls();
+        c.attackMs = v;
+        return timeText(OpticalEngine::attackMsFor(c) * 0.001);
+    };
+    attackKnob.valueFromTextFunction = [this](const juce::String &text)
+    { return knobForAttack(processor.liveControls().character, parseSeconds(text) * 1000.0); };
+    auto &recoveryKnob = knobs[dialIndex(Param::recovery)];
+    recoveryKnob.setTextValueSuffix({});
+    recoveryKnob.textFromValueFunction = [this](double v)
+    {
+        auto c = processor.liveControls();
+        if (c.character == Character::optical)
+            return juce::String(juce::roundToInt(v)) + " %";
+        c.recoveryPercent = v;
+        return timeText(OpticalEngine::releaseSFor(c));
+    };
+    recoveryKnob.valueFromTextFunction = [this](const juce::String &text)
+    {
+        const auto c = processor.liveControls().character;
+        if (c == Character::optical || text.containsChar('%'))
+            return juce::jlimit(50.0, 200.0, text.retainCharacters("0123456789.,").replaceCharacter(',', '.').getDoubleValue());
+        return knobForRelease(c, parseSeconds(text));
+    };
+    for (std::size_t i = 0; i < character.size(); ++i)
+    {
+        auto &b = character[i];
+        b.setButtonText(utf(characterNames[i]));
+        b.setTitle(utf("Carácter ") + utf(characterNames[i]));
+        b.setRadioGroupId(17);
+        b.setClickingTogglesState(true);
+        b.onClick = [this, i]
+        {
+            if (character[i].getToggleState())
+                processor.gesture(Param::character, static_cast<float>(i));
+            timerCallback();
+        };
+        addAndMakeVisible(b);
+    }
+    character[0].setTooltip(utf("Óptico: la célula de Luma 0.4.0. Recuperación en dos etapas, rodilla suave."));
+    character[1].setTooltip(utf("FET: detector de pico realimentado, ataque de microsegundos, rodilla dura."));
+    character[2].setTooltip(utf("VCA: detector RMS sin realimentación, ratio exacto. Limpio, para buses."));
+    character[3].setTooltip(utf("Válvula: realimentado con rodilla muy ancha; el ratio crece con la reducción."));
+    quality.addItem(utf("1×"), 1);
+    quality.addItem(utf("2×"), 2);
+    quality.addItem(utf("4×"), 3);
+    quality.setTitle("Sobremuestreo");
+    quality.setTooltip(utf("Sobremuestreo de la etapa de Color: menos aliasing en agudos. 2× suma 31 muestras de "
+                           "latencia y 4× suma 38; el DAW las compensa."));
+    quality.onChange = [this]
+    {
+        if (quality.getSelectedId() > 0)
+            processor.gesture(Param::oversampling, static_cast<float>(quality.getSelectedId() - 1));
+    };
+    addAndMakeVisible(quality);
+    const auto toggle =[this](juce::TextButton &b, Param param, const char *help)
     {
         b.setClickingTogglesState(true);
         b.setTooltip(utf(help));
@@ -191,7 +297,14 @@ Editor::Editor(Processor &p) : AudioProcessorEditor(p), processor(p)
         };
         addAndMakeVisible(b);
     };
-    toggle(limit, Param::limit, "Alterná entre Compress (3:1) y Limit (12:1).");
+    toggle(limit, Param::limit,
+           "Limit usa el ratio de limitador del carácter: 12:1 en Óptico, 20:1 en FET (todos los botones, con más "
+           "armónicos), 10:1 en VCA y 20:1 en Válvula.");
+    toggle(autoRelease, Param::autoRelease,
+           "Recuperación automática: después de una compresión larga suelta en dos etapas, más lento. Óptico ya "
+           "lo hace siempre.");
+    autoRelease.setButtonText("Auto");
+    autoRelease.setTitle(utf("Recuperación automática"));
     toggle(key, Param::external,
            "El sidechain externo usa el bus auxiliar del DAW. Sin bus, escucha la entrada.");
     key.setTitle("Fuente del detector");
@@ -249,8 +362,8 @@ Editor::Editor(Processor &p) : AudioProcessorEditor(p), processor(p)
     addAndMakeVisible(listen);
     refreshTheme(p.isDark());
     setResizable(true, true);
-    setResizeLimits(820, 550, 1380, 840);
-    setSize(1020, 642);
+    setResizeLimits(900, 560, 1440, 860);
+    setSize(1100, 660);
     timerCallback();
     startTimerHz(30);
 }
@@ -282,9 +395,33 @@ void Editor::timerCallback()
     sync(key, Param::external);
     sync(bypass, Param::bypass);
     sync(autoGain, Param::autoMakeup);
+    sync(autoRelease, Param::autoRelease);
     listen.setToggleState(processor.isAuditioning(), juce::dontSendNotification);
-    limit.setButtonText(limit.getToggleState() ? "Limit  12:1" : "Compress  3:1");
     const auto live = processor.liveControls();
+    const auto &spec = characters[characterIndex(live.character)];
+    for (std::size_t i = 0; i < character.size(); ++i)
+        character[i].setToggleState(i == characterIndex(live.character), juce::dontSendNotification);
+    const auto ratioText = [](double r) { return juce::String(r, r < 10 ? 1 : 0) + ":1"; };
+    const auto limitText = limit.getToggleState()
+        ? utf("Limit  ") + ratioText(live.character == Character::optical ? 12.0 : spec.limitRatio)
+        : utf("Compress  ") + ratioText(live.ratio);
+    if (limit.getButtonText() != limitText)
+        limit.setButtonText(limitText);
+    // Con Limit manda el ratio de Limit del carácter: la perilla Ratio queda visible pero inactiva.
+    knobs[dialIndex(Param::ratio)].setEnabled(!limit.getToggleState());
+    // Óptico ya recupera en dos etapas siempre: Auto solo existe en los otros caracteres. El modelo del
+    // detector (Clásico / Precisión) es propio de la célula óptica.
+    autoRelease.setVisible(live.character != Character::optical);
+    model.setVisible(live.character == Character::optical);
+    quality.setSelectedId(1 + juce::jlimit(0, 2, juce::roundToInt(processor.value(Param::oversampling))),
+                          juce::dontSendNotification);
+    if (live.character != shownCharacter)
+    {
+        shownCharacter = live.character;
+        knobs[dialIndex(Param::attack)].updateText();
+        knobs[dialIndex(Param::recovery)].updateText();
+        repaint();
+    }
     const auto autoText = autoGain.getToggleState()
         ? utf("Auto  +") + juce::String(OpticalEngine::referenceReductionDb(live), 1) + " dB"
         : utf("Ganancia auto");
@@ -300,7 +437,8 @@ void Editor::timerCallback()
     int presetId = 0;
     for (std::size_t n = 0; n < presets.size(); ++n)
     {
-        bool match = presets[n].limit == limit.getToggleState();
+        bool match = presets[n].limit == limit.getToggleState() && presets[n].character == live.character
+                     && presets[n].autoRelease == autoRelease.getToggleState();
         for (std::size_t i = 0; i < dials.size(); ++i)
             match = match && std::abs(processor.value(dials[i].parameter) - presets[n].dial[i]) < 0.045f;
         if (match)
@@ -361,7 +499,9 @@ void Editor::resized()
     actions.removeFromRight(8);
     theme.setBounds(actions.removeFromRight(98));
     actions.removeFromRight(8);
-    factory.setBounds(actions.removeFromRight(130));
+    factory.setBounds(actions.removeFromRight(160));
+    actions.removeFromRight(8);
+    quality.setBounds(actions.removeFromRight(62));
     b.removeFromTop(14);
     footer = b.removeFromBottom(22);
     b.removeFromBottom(8);
@@ -406,8 +546,17 @@ void Editor::resized()
         }
     };
     auto dynamicsInner = dynamics.reduced(9, 8);
-    dynamicsInner.removeFromTop(34);
-    assign(dynamicsInner, std::array<std::size_t, 4>{6, 4, 8, 5});
+    auto dynamicsActions = dynamicsInner.removeFromTop(30).reduced(2, 2);
+    dynamicsActions.removeFromLeft(78); // título «Dinámica»
+    autoRelease.setBounds(dynamicsActions.removeFromRight(54));
+    dynamicsActions.removeFromRight(8);
+    const int segment = std::min(74, dynamicsActions.getWidth() / static_cast<int>(character.size()));
+    for (auto &button : character)
+        button.setBounds(dynamicsActions.removeFromLeft(segment).reduced(1, 0));
+    dynamicsInner.removeFromTop(4);
+    assign(dynamicsInner, std::array<std::size_t, 6>{dialIndex(Param::attack), dialIndex(Param::recovery),
+                                                     dialIndex(Param::ratio), dialIndex(Param::range),
+                                                     dialIndex(Param::colour), dialIndex(Param::mix)});
     auto detectorInner = detector.reduced(9, 8);
     auto detectorActions = detectorInner.removeFromTop(30).reduced(2, 2);
     listen.setBounds(detectorActions.removeFromRight(76));
@@ -416,7 +565,8 @@ void Editor::resized()
     detectorActions.removeFromLeft(66);
     model.setBounds(detectorActions.removeFromLeft(100));
     detectorInner.removeFromTop(4);
-    assign(detectorInner, std::array<std::size_t, 3>{2, 3, 7});
+    assign(detectorInner, std::array<std::size_t, 4>{dialIndex(Param::highpass), dialIndex(Param::emphasis),
+                                                     dialIndex(Param::stereoLink), dialIndex(Param::lookahead)});
 }
 void Editor::paint(juce::Graphics &g)
 {
@@ -442,8 +592,10 @@ void Editor::paint(juce::Graphics &g)
                juce::Justification::centredLeft);
     g.setFont(font(12, true).withExtraKerningFactor(0.10f));
     g.setColour(style.muted());
-    g.drawText(utf("COMPRESOR ÓPTICO"), header.getX() + 246, header.getY(), 184, header.getHeight(),
-               juce::Justification::centredLeft);
+    constexpr std::array<const char *, characterCount> subtitles{"COMPRESOR ÓPTICO", "COMPRESOR FET", "COMPRESOR VCA",
+                                                                 "COMPRESOR A VÁLVULA"};
+    g.drawText(utf(subtitles[characterIndex(shownCharacter)]), header.getX() + 246, header.getY(), 176,
+               header.getHeight(), juce::Justification::centredLeft);
     g.setColour(style.rim());
     g.drawHorizontalLine(header.getBottom(), static_cast<float>(header.getX()),
                          static_cast<float>(header.getRight()));
@@ -610,7 +762,10 @@ void Editor::drawMeter(juce::Graphics &g) const
     g.setFont(font(12));
     g.setColour(screenMuted);
     auto bottom = meterArea.reduced(4, 2).removeFromBottom(18);
-    g.drawText(display == 0 ? utf("Reducción óptica") : utf("0 VU = −18 dBFS"), bottom,
+    const auto reductionLabel = shownCharacter == Character::optical
+        ? utf("Reducción óptica")
+        : utf("Reducción ") + utf(characterNames[characterIndex(shownCharacter)]);
+    g.drawText(display == 0 ? reductionLabel : utf("0 VU = −18 dBFS"), bottom,
                juce::Justification::centredLeft);
     g.setColour(amber);
     g.setFont(font(16, true));
