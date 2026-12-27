@@ -45,6 +45,8 @@ async function step(name, fn) {
   const heroBtn = (t) => win.locator('.hero__inner:not(.is-leaving) .pill', { hasText: t });
   const pickedDir = path.join(userData, 'carpeta-elegida');
   // Intercepta Explorador y diálogos nativos: registra la llamada en vez de abrir ventanas reales.
+  // Pausa (o reanuda) las descargas del servidor demo a la mitad.
+  const holdDownloads = (on) => app.evaluate((_, v) => { globalThis.__zuenaDemoHold = v; }, on);
   const shellCalls = () => app.evaluate(() => globalThis.__shellCalls);
 
   try {
@@ -198,7 +200,8 @@ async function step(name, fn) {
       await win.locator('.sheet__foot .chip--busy').waitFor({ timeout: 5000 });
       await win.waitForTimeout(700);
       await shot('04-ficha-descargando');
-      await win.locator('.sheet__foot .chip--ok', { hasText: 'Instalado' }).waitFor({ timeout: 30000 });
+      // En el CI privado (2 núcleos, sin GPU) la descarga limitada del demo se estira a ~15 s.
+      await win.locator('.sheet__foot .chip--ok', { hasText: 'Instalado' }).waitFor({ timeout: 60000 });
       assert.ok(await exists(path.join(sandbox, 'Demo Air Riser.vst3', 'Contents', 'Resources', 'LEEME.txt')), 'archivo instalado en la carpeta demo');
     });
 
@@ -256,6 +259,7 @@ async function step(name, fn) {
       const name = await win.locator('.pcard.is-center .pcard__name').textContent();
       assert.equal(name, 'Demo Tape Stop');
       await win.locator('.pcard.is-center').click();
+      await holdDownloads(true);
       await win.locator('.sheet__foot .pill', { hasText: 'Instalar gratis' }).click();
       await win.locator('.sheet__foot .pill', { hasText: 'Cancelar descarga' }).click();
       await win.locator('.toast', { hasText: 'cancelada' }).waitFor({ timeout: 10000 });
@@ -275,6 +279,7 @@ async function step(name, fn) {
       await tile('downloads').click();
       await heroBtn('Cancelar todas').click();
       await win.locator('.toast', { hasText: 'Descarga de Demo Dub Echo cancelada' }).waitFor({ timeout: 10000 });
+      await holdDownloads(false);
       assert.equal(await exists(path.join(sandbox, 'Demo Dub Echo.vst3')), false);
     });
 

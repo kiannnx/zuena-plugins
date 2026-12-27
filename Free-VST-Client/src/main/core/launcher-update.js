@@ -78,7 +78,8 @@ async function prepareUpdate({ manifest, appRoot, exeName, workDir, signal, onPr
   if (!found) throw new Error('El paquete del launcher no contiene la aplicación');
   const staged = `${appRoot}.nuevo`;
   await fsp.rm(staged, { recursive: true, force: true });
-  await fsp.cp(found, staged, { recursive: true });
+  // Mover es instantáneo; copiar (otro disco, o un archivo tomado) son cientos de operaciones de disco (EB-67).
+  await fsp.rename(found, staged).catch(() => fsp.cp(found, staged, { recursive: true }));
   await fsp.rm(unpack, { recursive: true, force: true }).catch(() => {});
   // Constancia de lo preparado: si el reemplazo falla, al volver a abrir se ofrece de nuevo sin descargar.
   await fsp.writeFile(stagedInfoPath(workDir), JSON.stringify({ staged, manifest }), 'utf8');

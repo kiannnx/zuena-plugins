@@ -62,7 +62,7 @@ function startPackageServer(packagesDir) {
           'Accept-Ranges': 'bytes',
           'Cache-Control': 'no-store',
         });
-        return fs.createReadStream(filePath).pipe(res);
+        return fs.createReadStream(filePath, { highWaterMark: 1024 * 1024 }).pipe(res);
       } catch {
         if (!res.headersSent) res.writeHead(404);
         return res.end();

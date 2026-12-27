@@ -3,6 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const http = require('node:http');
 const fs = require('node:fs/promises');
+const { statSync } = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const crypto = require('node:crypto');
@@ -10,6 +11,7 @@ const crypto = require('node:crypto');
 const { validateCatalog, loadCatalog, compareVersions, isAllowedUrl, isBundledUrl, resolveBundledUrls } = require('../src/main/core/catalog');
 const { download } = require('../src/main/core/downloader');
 const { installPackage, uninstallFiles, uninstallObsModules, isInside } = require('../src/main/core/installer');
+const { extractZip } = require('../src/main/core/unzip');
 const { obsPluginsDir } = require('../src/main/core/paths');
 const { createZip } = require('../src/main/core/zip');
 const { startDemoServer } = require('../src/main/core/demo-server');
@@ -181,6 +183,21 @@ test('extracción: archivos grandes (> 64 KB) no cuelgan (regresión EB-07)', { 
   await fs.writeFile(zip, createZip([{ name: 'Big.vst3/' }, { name: 'Big.vst3/payload.bin', data: payload }]));
   const r = await installPackage({ zipPath: zip, targetDir: path.join(dir, 'VST3'), stagingDir: path.join(dir, 's') });
   assert.deepEqual(await fs.readFile(path.join(r.files[0], 'payload.bin')), payload);
+});
+
+test('EB-67: la extracción avanza aunque el proceso principal esté ocupado', { timeout: 30000 }, async () => {
+  const dir = await tmp();
+  const zip = path.join(dir, 'big.zip');
+  const payload = crypto.randomBytes(5 * 1024 * 1024);
+  await fs.writeFile(zip, createZip([{ name: 'Big.vst3/' }, { name: 'Big.vst3/payload.bin', data: payload }]));
+  const out = path.join(dir, 'out');
+  const done = extractZip(zip, out);
+  // Bucle sin ceder el control: este hilo no atiende ninguna operación de disco mientras tanto.
+  const size = () => statSync(path.join(out, 'Big.vst3', 'payload.bin'), { throwIfNoEntry: false })?.size ?? 0;
+  const end = Date.now() + 10000;
+  while (size() < payload.length && Date.now() < end);
+  assert.equal(size(), payload.length, 'se extrajo sin ayuda del hilo principal');
+  await done;
 });
 
 test('extracción: zip-slip (../) rechazado sin escribir fuera', async () => {

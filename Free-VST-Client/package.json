@@ -32,7 +32,9 @@
     "yauzl": "^3.4.0"
   },
   "zuena": {
-    "unreleased": [],
+    "unreleased": [
+      "La instalación y las actualizaciones son mucho más rápidas en computadoras sin placa de video o con pocos núcleos."
+    ],
     "releaseNotes": [
       "Novedades en Destacado con un diseño nuevo, más limpio, y flechas para recorrerlas.",
       "VoxTransit deja de figurar como próximo: no está en desarrollo."

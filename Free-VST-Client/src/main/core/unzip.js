@@ -1,9 +1,12 @@
 'use strict';
 // Extracción de .zip con yauzl v3. Protege contra zip-slip (rutas absolutas o con ..),
 // enlaces simbólicos y bombas de descompresión.
+// Corre en un hilo aparte (este mismo archivo como Worker): en equipos sin aceleración gráfica, dibujar la
+// ventana ocupa el proceso principal y deja pasar ~11 operaciones de disco por segundo (EB-67).
 
 const { fs, fsp } = require('./real-fs'); // sin intercepción de .asar
 const path = require('node:path');
+const { Worker, isMainThread, parentPort, workerData } = require('node:worker_threads');
 const { pipeline } = require('node:stream/promises');
 const yauzl = require('yauzl');
 
@@ -14,8 +17,7 @@ const openZip = (file) => new Promise((resolve, reject) => {
   yauzl.open(file, { lazyEntries: true, strictFileNames: true, validateEntrySizes: true }, (err, zip) => (err ? reject(err) : resolve(zip)));
 });
 
-/** Extrae `zipPath` dentro de `destDir` (debe existir o se crea). */
-async function extractZip(zipPath, destDir) {
+async function extractHere(zipPath, destDir) {
   const root = path.resolve(destDir);
   await fsp.mkdir(root, { recursive: true });
   const zip = await openZip(zipPath);
@@ -54,6 +56,22 @@ async function extractZip(zipPath, destDir) {
   } finally {
     zip.close();
   }
+}
+
+/** Extrae `zipPath` dentro de `destDir` (debe existir o se crea) en un hilo aparte. */
+function extractZip(zipPath, destDir) {
+  return new Promise((resolve, reject) => {
+    const worker = new Worker(__filename, { workerData: { zuenaExtract: { zipPath, destDir } } });
+    worker.once('message', (error) => (error === null ? resolve() : reject(new Error(error))));
+    worker.once('error', reject);
+    // Tras un mensaje no cambia nada; sin mensaje, el hilo terminó antes de tiempo.
+    worker.once('exit', (code) => reject(new Error(`la extracción se interrumpió (código ${code})`)));
+  });
+}
+
+if (!isMainThread && workerData?.zuenaExtract) {
+  const { zipPath, destDir } = workerData.zuenaExtract;
+  extractHere(zipPath, destDir).then(() => null, (e) => e.message).then((r) => parentPort.postMessage(r));
 }
 
 module.exports = { extractZip };

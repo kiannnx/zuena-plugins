@@ -318,7 +318,8 @@ TEST_CASE("Dos pistas en el mismo canal: la segunda espera y las dos se enteran"
     REQUIRE(waitFor([&] { return b.snapshot().obs == ObsState::busy; }, 3000));
     CHECK(waitFor([&] { return a.snapshot().obsContender; }, 2000));
     CHECK(b.snapshot().otherOwner == hostDisplayName());
-    CHECK(b.snapshot().channelInUse[kTestChannel]);
+    // La lista de canales en uso se refresca cada medio segundo, aparte del estado «busy» (EB-66).
+    CHECK(waitFor([&] { return b.snapshot().channelInUse[kTestChannel]; }, 2000));
 
     // La segunda cambia a otro canal libre: deja de estar ocupada y la primera deja de ver aspirante.
     LinkControls other = c;

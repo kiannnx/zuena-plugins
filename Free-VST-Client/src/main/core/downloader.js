@@ -10,6 +10,7 @@ const { isAllowedUrl } = require('./catalog');
 
 const MAX_REDIRECTS = 5;
 const PROGRESS_INTERVAL_MS = 100;
+const WRITE_BUFFER = 4 * 1024 * 1024; // junta trozos en menos escrituras: en equipos lentos cada una espera a la ventana (EB-67)
 
 class DownloadError extends Error {
   constructor(code, message) {
@@ -63,7 +64,7 @@ async function download({ url, dest, sha256, size, signal, onProgress }) {
       res.resume();
       throw new DownloadError('SIZE', `Tamaño inesperado (${total} B, se esperaban ${size} B)`);
     }
-    const out = fs.createWriteStream(part);
+    const out = fs.createWriteStream(part, { highWaterMark: WRITE_BUFFER });
     const started = Date.now();
     let lastEmit = 0;
     await new Promise((resolve, reject) => {

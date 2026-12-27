@@ -107,6 +107,8 @@ function startDemoServer() {
       const pump = () => {
         if (res.destroyed) return;
         if (off >= buf.length) return res.end();
+        // Las E2E dejan la descarga a la mitad para cancelarla sin correr contra el reloj (EB-67).
+        if (off > 0 && globalThis.__zuenaDemoHold) return setTimeout(pump, 100);
         res.write(buf.subarray(off, off + chunk));
         off += chunk;
         setTimeout(pump, delay);
