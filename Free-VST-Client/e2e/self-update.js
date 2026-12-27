@@ -27,6 +27,7 @@ const NEXT = '9.9.10';
 // Recuperación ante cortes (RunOnce): en las pruebas va a una clave propia, nunca a la del usuario.
 const TEST_RUN_ONCE = 'HKCU:\\Software\\ZUENA-Pruebas\\RunOnce';
 const CURRENT = require('../package.json').version;
+const ZIP_BYTES_PER_SEC = 15 * 1024 * 1024;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const ok = (m) => console.log(`✔ ${m}`);
 const killUnder = (root) => {
@@ -53,7 +54,7 @@ const procsUnder = (root) => execFileSync('powershell.exe', ['-NoProfile', '-Com
   "Get-Process 'ZUENA Plugins' -ErrorAction SilentlyContinue | ForEach-Object { $_.Path }; exit 0"], { encoding: 'utf8' })
   .split(/\r?\n/).filter((p) => p && p.toLowerCase().startsWith(`${root.toLowerCase()}\\`));
 
-/** Servidor de publicación de prueba: launcher.json, catálogo vacío y el zip (a ~25 MB/s, para ver la descarga). */
+/** Servidor de publicación de prueba: launcher.json, catálogo vacío y el zip (a 15 MB/s, para ver la descarga). */
 function serve(files) {
   return new Promise((resolve) => {
     const server = http.createServer((req, res) => {
@@ -61,11 +62,19 @@ function serve(files) {
       if (!f) { res.writeHead(404); res.end(); return; }
       if (typeof f === 'string' || Buffer.isBuffer(f)) { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(f); return; }
       res.writeHead(200, { 'Content-Type': 'application/zip', 'Content-Length': f.size });
-      const stream = fss.createReadStream(f.path, { highWaterMark: 256 * 1024 });
-      stream.on('data', (chunk) => { if (!res.write(chunk)) stream.pause(); stream.pause(); setTimeout(() => stream.resume(), 10); });
-      res.on('drain', () => stream.resume());
-      stream.on('end', () => res.end());
-      res.on('close', () => stream.destroy());
+      // Ritmo por tiempo transcurrido: siempre da para ver avanzar la barra, sin importar el equipo (EB-67).
+      (async () => {
+        const started = Date.now();
+        let sent = 0;
+        for await (const chunk of fss.createReadStream(f.path, { highWaterMark: 256 * 1024 })) {
+          if (res.destroyed) return;
+          res.write(chunk);
+          sent += chunk.length;
+          const wait = started + (sent / ZIP_BYTES_PER_SEC) * 1000 - Date.now();
+          if (wait > 0) await sleep(wait);
+        }
+        res.end();
+      })().catch(() => res.destroy());
     });
     server.listen(0, '127.0.0.1', () => resolve({ base: `http://127.0.0.1:${server.address().port}`, close: () => server.close() }));
   });
